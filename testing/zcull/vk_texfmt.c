@@ -497,6 +497,113 @@ int main(void)
 		free(data);
 	}
 
+	/* BC5: two BC4 blocks.  R: a0=255 > a1=0 (8-value ramp);
+	 * G: a0=0 < a1=255 (6-value ramp + 0/255/128 specials).
+	 * Texel i uses index i%8 in both channels. */
+	{
+		uint8_t blk[16] = { 0 };
+		blk[0] = 255; blk[1] = 0;    /* R endpoints */
+		blk[8] = 0;   blk[9] = 255;  /* G endpoints */
+		for (int i = 0; i < 16; i++) {
+			uint64_t idx = (uint64_t)(i & 7);
+			for (int b = 0; b < 2; b++) {
+				uint64_t *w = (uint64_t *)(blk + b * 8) + 0;
+				uint64_t cur;
+				memcpy(&cur, blk + b * 8 + 2, 6);
+				(void)w;
+				cur &= ~(7ull << (3 * i));
+				cur |= idx << (3 * i);
+				memcpy(blk + b * 8 + 2, &cur, 6);
+			}
+		}
+		/* NVIDIA BC4 decode (ryg blog): a0>a1 -> 6-interp /7 ramp
+		 * (factor 36 on expanded 16-bit endpoints), a0<=a1 ->
+		 * 4-interp /5 (factor 48) + indices 6=0, 7=255. */
+		uint8_t expr[8], expg[8];
+		{
+			int diff = 0 - 255;
+			int ae = 255 * 257, be = 0;
+			int col[8] = { ae, be, ae + 36 * diff, ae + 72 * diff,
+				       be - 36 * (diff << 2), ae + 36 * (diff << 2),
+				       be - 72 * diff, be - 36 * diff };
+			for (int i = 0; i < 8; i++)
+				expr[i] = (uint8_t)((col[i] + 128) / 257);
+			diff = 255 - 0;
+			ae = 0; be = 255 * 257;
+			int colg[8] = { ae, be, ae + 48 * diff, ae + 96 * diff,
+					be - 96 * diff, be - 48 * diff, 0, 65535 };
+			for (int i = 0; i < 8; i++)
+				expg[i] = (uint8_t)((colg[i] + 128) / 257);
+		}
+			blk[0],blk[1],blk[2],blk[3],blk[4],blk[5],blk[6],blk[7],blk[8],blk[9],blk[10],blk[11],blk[12],blk[13],blk[14],blk[15]);
+		uint8_t *rb = run_case(VK_FORMAT_BC5_UNORM_BLOCK, 4, 4, blk, 16, &tmem, samp);
+		unsigned bad = 0;
+		for (uint32_t i = 0; i < 16; i++) {
+			const uint8_t *px = rb + i * 4;
+			if (abs((int)px[0] - expr[i & 7]) > 2 || abs((int)px[1] - expg[i & 7]) > 2)
+				bad++;
+		}
+		printf("BC5: %s (bad px=%u/16)\n", bad ? "FAIL" : "ok", bad);
+		for (uint32_t i = 0; i < 16; i++)
+			printf("  px%u idx%u: R=%u G=%u (exp %u,%u)\n", i, i & 7,
+			       rb[i * 4], rb[i * 4 + 1], expr[i & 7], expg[i & 7]);
+		fails += bad != 0;
+	}
+
+	/* BC3: BC4 alpha block (255->0 ramp, indices = x) + BC1 color
+	 * block (red/blue endpoints, indices cycle 0..3). */
+	{
+		uint8_t blk[16] = { 0 };
+		blk[0] = 255; blk[1] = 0;
+		for (int i = 0; i < 16; i++) {
+			uint64_t cur;
+			memcpy(&cur, blk + 2, 6);
+			cur &= ~(7ull << (3 * i));
+			cur |= (uint64_t)(i & 7) << (3 * i);
+			memcpy(blk + 2, &cur, 6);
+		}
+		uint16_t c0 = 0xf800, c1 = 0x001f;
+		uint32_t idx = 0;
+		memcpy(blk + 8, &c0, 2);
+		memcpy(blk + 10, &c1, 2);
+		for (int i = 0; i < 16; i++)
+			idx |= (uint32_t)(i & 3) << (2 * i);
+		memcpy(blk + 12, &idx, 4);
+		uint8_t expa[8];
+		{
+			/* BC3 alpha, a0=255 > a1=0: 6-interp mode,
+			 * scale_and_round(k,d)=((k*d + (d>>3) + 128) >> 8) with k=36 */
+			int diff = 0 - 255;
+			int sar[8];
+			/* col2..col7 per blog formulas (a=255, b=0) */
+			sar[0] = 255;
+			sar[1] = 0;
+			sar[2] = 255 + ((36 * diff + (diff >> 3) + 128) >> 8);
+			sar[3] = 255 + ((72 * diff + ((2 * diff) >> 3) + 128) >> 8);
+			sar[4] = 0 + ((36 * (-4 * diff) + ((-4 * diff) >> 3) + 128) >> 8);
+			sar[5] = 255 + ((36 * (4 * diff) + ((4 * diff) >> 3) + 128) >> 8);
+			sar[6] = 0 + ((36 * (-2 * diff) + ((-2 * diff) >> 3) + 128) >> 8);
+			sar[7] = 0 + ((36 * (-diff) + ((-diff) >> 3) + 128) >> 8);
+			for (int i = 0; i < 8; i++)
+				expa[i] = (uint8_t)sar[i];
+		}
+		static const uint8_t exprgb[4][3] = { {255,0,0}, {0,0,255}, {170,0,85}, {85,0,170} };
+		uint8_t *rb = run_case(VK_FORMAT_BC3_UNORM_BLOCK, 4, 4, blk, 16, &tmem, samp);
+		unsigned bad = 0;
+		for (uint32_t i = 0; i < 16; i++) {
+			const uint8_t *px = rb + i * 4;
+			const uint8_t *e = exprgb[i & 3];
+			if (abs((int)px[3] - expa[i & 7]) > 2 ||
+			    abs((int)px[0] - e[0]) > 2 || abs((int)px[2] - e[2]) > 2)
+				bad++;
+		}
+		printf("BC3: %s (bad px=%u/16)\n", bad ? "FAIL" : "ok", bad);
+		for (uint32_t i = 0; i < 16; i++)
+			printf("  px%u idx%u: RGBA=%u,%u,%u,%u (exp A=%u)\n", i, i & 7,
+			       rb[i * 4], rb[i * 4 + 1], rb[i * 4 + 2], rb[i * 4 + 3], expa[i & 7]);
+		fails += bad != 0;
+	}
+
 	printf("total failures: %d\n", fails);
 	return fails ? 2 : 0;
 }
