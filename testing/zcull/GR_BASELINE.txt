@@ -38,3 +38,9 @@ FFMA-chain shader.  Caution: the earlier keep-order experiment
 (32-bit build) before it can be adopted.  Build-tree baseline
 hash differs from installed package (b82df000 vs 00000000);
 within-tree hash invariance is the gate here.
+
+In-game verdict (2026-12-17, lib32 test build -31 = -30 + prepass
+off): WaW colors correct, CoD2 FPS unchanged.  Prepass-off is
+neutral in-game despite +34% synthetic - the straight-line bench
+does not represent game shaders for this lever.  Ruled out;
+schedulers stay on.  Reinstall -30 for the verified final build.
