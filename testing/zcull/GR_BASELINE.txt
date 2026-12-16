@@ -44,3 +44,24 @@ off): WaW colors correct, CoD2 FPS unchanged.  Prepass-off is
 neutral in-game despite +34% synthetic - the straight-line bench
 does not represent game shaders for this lever.  Ruled out;
 schedulers stay on.  Reinstall -30 for the verified final build.
+
+## Vulkan 1.4 on Maxwell (0032) + VS-layer GS emulation
+
+- Host image copy via GPU staging buffers (CPU nil walker produces
+  wrong GOB ordering on GM108; verified byte-exact round-trip and
+  GPU readback).
+- EXT_device_generated_commands ungated: preprocess dispatches use
+  the existing QMD-heap workaround; minimal generated-draw test
+  renders correctly.
+- shaderOutputLayer ungated + GS emulation in common pipeline
+  creation (vk_device.emulate_vs_layer_with_gs, NVK sets it
+  pre-Maxwell-B): GM107 HW does not route VS RT_ARRAY_INDEX
+  (SPH/AST encoding verified correct; immediate and push-constant
+  writes both discard).  Emulation renames VS outputs to user
+  varyings and injects a forwarding GS writing gl_Layer.
+  Layered-render tests pass for both VS-written and GS-written
+  layer on GM108 (vk_layer.c / vk_layer_vs.c); CoD2 cutscene
+  (DXVK meta-copy presenter path) renders correctly.
+- One intermittent GPU trap (MISALIGNED_ADDR write) was observed
+  on the first cold-cache CoD2 run with emulation; subsequent runs
+  clean.  Watch item, not reproduced since.
