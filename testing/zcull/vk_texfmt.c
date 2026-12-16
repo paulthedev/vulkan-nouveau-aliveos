@@ -535,7 +535,6 @@ int main(void)
 			for (int i = 0; i < 8; i++)
 				expg[i] = (uint8_t)((colg[i] + 128) / 257);
 		}
-			blk[0],blk[1],blk[2],blk[3],blk[4],blk[5],blk[6],blk[7],blk[8],blk[9],blk[10],blk[11],blk[12],blk[13],blk[14],blk[15]);
 		uint8_t *rb = run_case(VK_FORMAT_BC5_UNORM_BLOCK, 4, 4, blk, 16, &tmem, samp);
 		unsigned bad = 0;
 		for (uint32_t i = 0; i < 16; i++) {
