@@ -11,6 +11,7 @@ for name, src in [
     ("frag_gather", "vk-rttex-gather"),
     ("frag_shadow", "vk-rttex-shadow"),
     ("frag_filldepth", "vk-rttex-filldepth"),
+    ("frag_lod", "vk-rttex-lod"),
 ]:
     data = (here / f"{src}.spv").read_bytes()
     out.append(f"static const unsigned char vk_rttex_{name}_spv[] = {{")

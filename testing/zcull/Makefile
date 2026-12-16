@@ -64,7 +64,8 @@ vk_gamefill: vk_gamefill.c vk-gamefill-spv.h
 	$(CC) $(CFLAGS) -I. -o $@ $< $(LDFLAGS) -lm
 
 RT_SPV = vk-rttex.vert.spv vk-rttex-fill.spv vk-rttex-sample.spv \
-         vk-rttex-gather.spv vk-rttex-shadow.spv vk-rttex-filldepth.spv
+         vk-rttex-gather.spv vk-rttex-shadow.spv vk-rttex-filldepth.spv \
+         vk-rttex-lod.spv
 
 vk-rttex.vert.spv: vk-rttex.vert ; $(GLSL) -o $@ $<
 vk-rttex-fill.spv: vk-rttex-fill.frag ; $(GLSL) -o $@ $<
@@ -72,6 +73,7 @@ vk-rttex-sample.spv: vk-rttex-sample.frag ; $(GLSL) -o $@ $<
 vk-rttex-gather.spv: vk-rttex-gather.frag ; $(GLSL) -o $@ $<
 vk-rttex-shadow.spv: vk-rttex-shadow.frag ; $(GLSL) -o $@ $<
 vk-rttex-filldepth.spv: vk-rttex-filldepth.frag ; $(GLSL) -o $@ $<
+vk-rttex-lod.spv: vk-rttex-lod.frag ; $(GLSL) -o $@ $<
 
 vk-rttex-spv.h: mkspv-rttex.py $(RT_SPV)
 	python3 mkspv-rttex.py
