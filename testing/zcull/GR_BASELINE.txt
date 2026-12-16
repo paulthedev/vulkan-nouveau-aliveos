@@ -22,3 +22,19 @@ instruction counts (monster: NAK 1164 instrs vs blob 1174 slots).
 Protocol for variants: fixed config above, hash must stay 00000000/ok,
 median fps over reps, then in-game A/B (synthetic-only wins have
 regressed in-game before: scheduler bypass, occupancy cap).
+
+Scheduler A/B (build-tree 64-bit lib via captest.json ICD, fresh cache
+per run, hash=b82df000 for all variants in this tree):
+
+  baseline (prepass+postpass on)   fps=3.5
+  postpass off                     fps=3.4
+  prepass off                      fps=4.7  (+34%, stable x3)
+  both off                         fps=4.4
+
+Postpass contributes ~nothing; prepass hurts this straight-line
+FFMA-chain shader.  Caution: the earlier keep-order experiment
+(both schedulers off) also won synthetically but lost in-game
+(31.4 -> 28.8 FPS CoD2), so prepass-off needs an in-game A/B
+(32-bit build) before it can be adopted.  Build-tree baseline
+hash differs from installed package (b82df000 vs 00000000);
+within-tree hash invariance is the gate here.
