@@ -1,0 +1,24 @@
+GR issue-efficiency bench baseline (branch bench/gr-issue-gap)
+Driver: vulkan-nouveau-aliveos 1:26.3.2-22 (64-bit, final patch series:
+0019 + SHADER_DATA dirty fix, original 0020/0022)
+Hardware: GM108 (940M, 3 SMs), nouveau kernel driver
+
+vk_gamefill big-ALU mode (alulayers=120), deterministic, hash-checked:
+
+  ./vk_gamefill 1280 720 120 64 0 1 3 0 64 0
+  w=1280 h=720 alu=120 draws=64 tex=0 hash=00000000 fps=4.1 ok
+  w=1280 h=720 alu=120 draws=64 tex=0 hash=00000000 fps=4.0 ok
+
+Reference points:
+  Same config on guarded build (0020 constant-offset + 0022 push/size
+  guards): fps=2.8.  Guard relaxation alone is worth ~45% here.
+  1920x1080 alu=120 draws=516: fps=0.3 (too heavy to be useful;
+  full-screen overdraw x516 does not resemble in-game coverage).
+
+Game context: GR busy 98-100%, FB 2-21%, clocks pegged 1176/1001 MHz,
+submit 8-11 ms/frame.  Blob achieves ~1.5x CoD2 FPS with comparable
+instruction counts (monster: NAK 1164 instrs vs blob 1174 slots).
+
+Protocol for variants: fixed config above, hash must stay 00000000/ok,
+median fps over reps, then in-game A/B (synthetic-only wins have
+regressed in-game before: scheduler bypass, occupancy cap).
