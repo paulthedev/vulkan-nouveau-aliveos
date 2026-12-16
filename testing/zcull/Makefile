@@ -18,7 +18,7 @@ SHADERS = szc.vert szc-flat.frag szc-depth-any.frag szc-depth-less.frag \
 SPV = szc-vert.spv szc-flat.spv szc-depth-any.spv szc-depth-less.spv \
       szc-depth-greater.spv szc-discard.spv
 
-all: vk_stencil_zcull vk_s8copy vk_zwide vk_gamefill vk_rttex no_zcull.so
+all: vk_stencil_zcull vk_s8copy vk_zwide vk_gamefill vk_rttex vk_texfmt no_zcull.so
 
 GLSL = glslangValidator -V --target-env vulkan1.0
 szc-vert.spv: szc.vert ; $(GLSL) -o $@ $<
@@ -79,7 +79,10 @@ vk-rttex-spv.h: mkspv-rttex.py $(RT_SPV)
 vk_rttex: vk_rttex.c vk-rttex-spv.h
 	$(CC) $(CFLAGS) -I. -o $@ $< $(LDFLAGS) -lm
 
+vk_texfmt: vk_texfmt.c vk-rttex-spv.h
+	$(CC) $(CFLAGS) -I. -o $@ $< $(LDFLAGS) -lm
+
 clean:
-	rm -f vk_stencil_zcull vk_s8copy vk_zwide vk_gamefill vk_rttex no_zcull.so $(SPV) szc-spv.h $(GF_SPV) vk-gamefill-spv.h $(RT_SPV) vk-rttex-spv.h
+	rm -f vk_stencil_zcull vk_s8copy vk_zwide vk_gamefill vk_rttex vk_texfmt no_zcull.so $(SPV) szc-spv.h $(GF_SPV) vk-gamefill-spv.h $(RT_SPV) vk-rttex-spv.h
 
 .PHONY: all clean
