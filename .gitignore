@@ -21,3 +21,5 @@ testing/zcull/szc-spv.h
 testing/zcull/vk_gamefill
 testing/zcull/vk-gamefill-spv.h
 testing/zcull/results/
+testing/zcull/vk_rttex
+testing/zcull/vk-rttex-spv.h

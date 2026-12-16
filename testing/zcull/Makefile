@@ -18,7 +18,7 @@ SHADERS = szc.vert szc-flat.frag szc-depth-any.frag szc-depth-less.frag \
 SPV = szc-vert.spv szc-flat.spv szc-depth-any.spv szc-depth-less.spv \
       szc-depth-greater.spv szc-discard.spv
 
-all: vk_stencil_zcull vk_s8copy vk_zwide vk_gamefill no_zcull.so
+all: vk_stencil_zcull vk_s8copy vk_zwide vk_gamefill vk_rttex no_zcull.so
 
 GLSL = glslangValidator -V --target-env vulkan1.0
 szc-vert.spv: szc.vert ; $(GLSL) -o $@ $<
@@ -63,7 +63,23 @@ vk-gamefill-spv.h: mkspv-gamefill.py $(GF_SPV)
 vk_gamefill: vk_gamefill.c vk-gamefill-spv.h
 	$(CC) $(CFLAGS) -I. -o $@ $< $(LDFLAGS) -lm
 
+RT_SPV = vk-rttex.vert.spv vk-rttex-fill.spv vk-rttex-sample.spv \
+         vk-rttex-gather.spv vk-rttex-shadow.spv vk-rttex-filldepth.spv
+
+vk-rttex.vert.spv: vk-rttex.vert ; $(GLSL) -o $@ $<
+vk-rttex-fill.spv: vk-rttex-fill.frag ; $(GLSL) -o $@ $<
+vk-rttex-sample.spv: vk-rttex-sample.frag ; $(GLSL) -o $@ $<
+vk-rttex-gather.spv: vk-rttex-gather.frag ; $(GLSL) -o $@ $<
+vk-rttex-shadow.spv: vk-rttex-shadow.frag ; $(GLSL) -o $@ $<
+vk-rttex-filldepth.spv: vk-rttex-filldepth.frag ; $(GLSL) -o $@ $<
+
+vk-rttex-spv.h: mkspv-rttex.py $(RT_SPV)
+	python3 mkspv-rttex.py
+
+vk_rttex: vk_rttex.c vk-rttex-spv.h
+	$(CC) $(CFLAGS) -I. -o $@ $< $(LDFLAGS) -lm
+
 clean:
-	rm -f vk_stencil_zcull vk_s8copy vk_zwide vk_gamefill no_zcull.so $(SPV) szc-spv.h $(GF_SPV) vk-gamefill-spv.h
+	rm -f vk_stencil_zcull vk_s8copy vk_zwide vk_gamefill vk_rttex no_zcull.so $(SPV) szc-spv.h $(GF_SPV) vk-gamefill-spv.h $(RT_SPV) vk-rttex-spv.h
 
 .PHONY: all clean
