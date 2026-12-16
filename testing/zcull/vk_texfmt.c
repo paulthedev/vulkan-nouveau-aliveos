@@ -594,6 +594,7 @@ int main(void)
 
 	VkSamplerCreateInfo sci = {
 		.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+		.maxLod = 8.0f,
 		.magFilter = VK_FILTER_NEAREST,
 		.minFilter = VK_FILTER_NEAREST,
 		.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
