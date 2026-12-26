@@ -1,4 +1,4 @@
-# NVK: emulate fragment-shader barycentrics on pre-Turing (0052).
+# NVK: emulate fragment-shader barycentrics on pre-Turing (0052, incl. at_sample).
 #
 # Maxwell has no barycentric attribute slots: flipping the
 # VK_KHR_fragment_shader_barycentric gate alone compiles but
@@ -13,14 +13,13 @@
 # for interpolated inputs - each input's three per-vertex
 # values as flat varyings.  The FS barycentric intrinsics
 # (load_barycentric_coord_*, load_interpolated_input and
-# interp_deref_at_centroid/at_offset/at_vertex) are
-# rewritten to a 2x2 barycentric solve in NDC space:
-# pixel-centre and at-offset positions are reconstructed
-# from the noperspective varying's (per-triangle constant)
-# derivatives and the current sample position; the
-# perspective form divides by the corners' clip w's.
-# interp_deref_at_sample / load_barycentric_at_sample are
-# not covered and leave the pipeline untransformed.
+# interp_deref_at_centroid/at_offset/at_vertex/at_sample)
+# are rewritten to a 2x2 barycentric solve in NDC space:
+# pixel-centre and at-offset/at-sample positions are
+# reconstructed from the noperspective varying's
+# (per-triangle constant) derivatives and sample positions
+# (at_sample uses NAK's CB sample-position table via a new
+# load_sample_pos_from_id lowering).
 #
 # nir_opt_varyings_bulk packs unused varying components;
 # the corner/interpolated varyings are fully consumed by
@@ -28,12 +27,13 @@
 # consistent (verified by the tests below).
 #
 # Verified on GM108 with hand-built SPIR-V tests (static
-# viewports): gl_BaryCoordNoPerspEXT at pixel centre,
-# gl_BaryCoordEXT with per-vertex w (1,2,4), and
-# interpolateAtOffset/interpolateAtCentroid on a varying
-# all match analytic expectations; full mesh suite,
-# conservative raster, compute derivatives and smoke tests
-# still pass, journal clean.
+# viewports): gl_BaryCoordNoPerspEXT and
+# interpolateAtSample(gl_BaryCoordNoPerspEXT, 0) at pixel
+# centre, gl_BaryCoordEXT with per-vertex w (1,2,4),
+# interpolateAtOffset/interpolateAtCentroid/
+# interpolateAtSample on a varying all match analytic
+# values; full mesh suite, conservative raster, compute
+# derivatives and smoke tests still pass, journal clean.
 #
 --- a/src/vulkan/runtime/vk_device.h
 +++ b/src/vulkan/runtime/vk_device.h
@@ -52,7 +52,7 @@
      * serially per workgroup and emits its primitives).  Set by
 --- a/src/vulkan/runtime/vk_pipeline.c
 +++ b/src/vulkan/runtime/vk_pipeline.c
-@@ -2090,6 +2090,451 @@
+@@ -2090,6 +2090,463 @@
     }
  }
  
@@ -136,6 +136,7 @@
 +   BARY_VARIANT_CENTROID,
 +   BARY_VARIANT_SAMPLE,
 +   BARY_VARIANT_AT_OFFSET,
++   BARY_VARIANT_AT_SAMPLE,
 +};
 +
 +/* No-perspective barycentric weights at the position selected
@@ -171,6 +172,18 @@
 +                                    nir_channel(b, dx, 0)));
 +      py = nir_fadd(b, py, nir_fmul(b, nir_channel(b, offset, 1),
 +                                    nir_channel(b, dy, 1)));
++   } else if (variant == BARY_VARIANT_AT_SAMPLE) {
++      /* offset is a sample id: reconstruct that sample's
++       * position (same CB table NAK uses for its own
++       * barycentric-at-sample lowering) and step from the
++       * pixel centre by the derivative. */
++      nir_def *spos_id = nir_load_sample_pos_from_id(b, 32, offset);
++      nir_def *ox = nir_fsub(b, nir_channel(b, spos_id, 0),
++                             nir_imm_float(b, 0.5f));
++      nir_def *oy = nir_fsub(b, nir_channel(b, spos_id, 1),
++                             nir_imm_float(b, 0.5f));
++      px = nir_fadd(b, px, nir_fmul(b, ox, nir_channel(b, dx, 0)));
++      py = nir_fadd(b, py, nir_fmul(b, oy, nir_channel(b, dy, 1)));
 +   }
 +
 +   return bary_solve(b, ctx, nir_vec2(b, px, py));
@@ -192,6 +205,10 @@
 +   case nir_intrinsic_load_barycentric_at_offset:
 +      *offset_out = src0;
 +      return BARY_VARIANT_AT_OFFSET;
++   case nir_intrinsic_load_barycentric_coord_at_sample:
++   case nir_intrinsic_load_barycentric_at_sample:
++      *offset_out = src0;
++      return BARY_VARIANT_AT_SAMPLE;
 +   default:
 +      return BARY_VARIANT_PIXEL;
 +   }
@@ -252,9 +269,6 @@
 +
 +            if (bary_is_coord_intrinsic(intr->intrinsic)) {
 +               *needs_bary = true;
-+               if (intr->intrinsic ==
-+                   nir_intrinsic_load_barycentric_coord_at_sample)
-+                  return false;
 +               continue;
 +            }
 +
@@ -264,9 +278,6 @@
 +               if (bary == NULL || !bary_is_plain_intrinsic(bary->intrinsic))
 +                  return false;
 +               *needs_bary = true;
-+               if (bary->intrinsic ==
-+                   nir_intrinsic_load_barycentric_at_sample)
-+                  return false;
 +               if (intr->def.bit_size != 32)
 +                  return false;
 +
@@ -308,8 +319,6 @@
 +                intr->intrinsic == nir_intrinsic_interp_deref_at_offset ||
 +                intr->intrinsic == nir_intrinsic_interp_deref_at_vertex) {
 +               *needs_bary = true;
-+               if (intr->intrinsic == nir_intrinsic_interp_deref_at_sample)
-+                  return false;
 +               nir_deref_instr *deref = nir_src_as_deref(intr->src[0]);
 +               if (deref == NULL ||
 +                   deref->deref_type != nir_deref_type_var)
@@ -384,6 +393,7 @@
 +            if (bary_is_coord_intrinsic(intr->intrinsic) ||
 +                intr->intrinsic == nir_intrinsic_load_interpolated_input ||
 +                intr->intrinsic == nir_intrinsic_interp_deref_at_centroid ||
++                intr->intrinsic == nir_intrinsic_interp_deref_at_sample ||
 +                intr->intrinsic == nir_intrinsic_interp_deref_at_offset ||
 +                intr->intrinsic == nir_intrinsic_interp_deref_at_vertex) {
 +               if (count < ARRAY_SIZE(list)) {
@@ -403,9 +413,9 @@
 +
 +      if (bary_is_coord_intrinsic(intr->intrinsic)) {
 +         nir_def *off = NULL;
-+         nir_def *lambda = bary_lambda_at(
-+            &b, ctx, bary_variant_of(intr->intrinsic, &off, intr->src[0].ssa),
-+            off);
++         enum bary_variant variant =
++            bary_variant_of(intr->intrinsic, &off, intr->src[0].ssa);
++         nir_def *lambda = bary_lambda_at(&b, ctx, variant, off);
 +         if (nir_intrinsic_interp_mode(intr) != INTERP_MODE_NOPERSPECTIVE)
 +            lambda = bary_perspective(&b, ctx, lambda);
 +         res = lambda;
@@ -431,9 +441,9 @@
 +            }
 +            assert(input != NULL);
 +            nir_def *off = NULL;
-+            lambda = bary_lambda_at(
-+               &b, ctx, bary_variant_of(bary->intrinsic, &off, bary->src[0].ssa),
-+               off);
++            enum bary_variant variant =
++               bary_variant_of(bary->intrinsic, &off, bary->src[0].ssa);
++            lambda = bary_lambda_at(&b, ctx, variant, off);
 +            if (nir_intrinsic_interp_mode(intr) !=
 +                INTERP_MODE_NOPERSPECTIVE)
 +               lambda = bary_perspective(&b, ctx, lambda);
@@ -466,11 +476,13 @@
 +               enum bary_variant variant =
 +                  intr->intrinsic == nir_intrinsic_interp_deref_at_offset
 +                     ? BARY_VARIANT_AT_OFFSET
-+                     : BARY_VARIANT_CENTROID;
++                     : intr->intrinsic == nir_intrinsic_interp_deref_at_sample
++                        ? BARY_VARIANT_AT_SAMPLE
++                        : BARY_VARIANT_CENTROID;
 +               lambda = bary_lambda_at(
 +                  &b, ctx, variant,
-+                  variant == BARY_VARIANT_AT_OFFSET ? intr->src[1].ssa
-+                                                    : NULL);
++                  variant == BARY_VARIANT_CENTROID ? NULL
++                                                    : intr->src[1].ssa);
 +               if (var->data.interpolation != INTERP_MODE_NOPERSPECTIVE)
 +                  lambda = bary_perspective(&b, ctx, lambda);
 +            }
@@ -504,7 +516,7 @@
  /* Some hardware (pre-Maxwell-B) does not route the vertex shader's
   * RT_ARRAY_INDEX attribute to the rasterizer, so fragments from a
   * VS that writes gl_Layer are discarded.  Emulate the VS layer
-@@ -2121,8 +2566,13 @@
+@@ -2121,8 +2578,13 @@
        cons_mode != VK_CONSERVATIVE_RASTERIZATION_MODE_DISABLED_EXT &&
        triangle_topology && poly_mode == VK_POLYGON_MODE_FILL;
  
@@ -520,7 +532,7 @@
  
     unsigned vertices_in;
     enum mesa_prim input_primitive, output_primitive;
-@@ -2139,6 +2589,9 @@
+@@ -2139,6 +2601,9 @@
        case MESA_SHADER_VERTEX:
           vs_stage = &compile_info->stages[i];
           break;
@@ -530,7 +542,7 @@
        case MESA_SHADER_GEOMETRY:
        case MESA_SHADER_TESS_CTRL:
        case MESA_SHADER_TESS_EVAL:
-@@ -2169,7 +2622,37 @@
+@@ -2169,7 +2634,37 @@
        else if (var->data.location == VARYING_SLOT_VIEWPORT)
           viewport_var = var;
     }
@@ -569,7 +581,7 @@
        ralloc_free(vs_nir);
        return VK_SUCCESS;
     }
-@@ -2181,8 +2664,10 @@
+@@ -2181,8 +2676,10 @@
      * writing gl_Layer itself. */
     nir_shader *vs_clone = nir_shader_clone(NULL, vs_nir);
     ralloc_free(vs_nir);
@@ -581,7 +593,7 @@
  
     struct vs_out_snapshot {
        nir_variable *clone_var;
-@@ -2194,6 +2679,7 @@
+@@ -2194,6 +2691,7 @@
     unsigned out_count = 0;
     nir_foreach_variable_with_modes(var, vs_clone, nir_var_shader_out) {
        if (out_count >= ARRAY_SIZE(outs)) {
@@ -589,7 +601,7 @@
           ralloc_free(vs_clone);
           return VK_SUCCESS; /* too many outputs to forward */
        }
-@@ -2204,10 +2690,54 @@
+@@ -2204,10 +2702,54 @@
        out_count++;
     }
     if (out_count == 0) {
@@ -644,7 +656,7 @@
     /* Rename outputs to sequential VARYING_SLOT_VARn slots, position
      * first at VAR0 (mirroring vk_meta_draw_rects' use_gs path:
      * GS position inputs are matched first). */
-@@ -2299,6 +2829,62 @@
+@@ -2299,6 +2841,62 @@
        viewport_out->data.location = VARYING_SLOT_VIEWPORT;
     }
  
@@ -707,7 +719,7 @@
     /* Conservative rasterization: expand (OVERESTIMATE) or shrink
      * (UNDERESTIMATE) each triangle by offsetting its edges in pixel
      * space.  The guaranteed overestimate is the pixel half-diagonal so
-@@ -2396,6 +2982,21 @@
+@@ -2396,6 +2994,21 @@
              nir_build_deref_array_imm(b, nir_build_deref_var(b, viewport_in), v);
           nir_store_var(b, viewport_out, nir_load_deref(b, vp_deref), 1);
        }
@@ -729,7 +741,7 @@
        nir_emit_vertex(b);
     }
     nir_end_primitive(b);
-@@ -2410,6 +3011,87 @@
+@@ -2410,6 +3023,87 @@
  
     nir_shader *gs_nir = b->shader;
  
@@ -817,7 +829,7 @@
     /* Precomp objects for the transformed VS and the GS.  Neither goes
      * into the shared cache: their keys are derived from the VS key so
      * they cannot collide with untransformed entries. */
-@@ -2431,6 +3113,15 @@
+@@ -2431,6 +3125,15 @@
        _mesa_blake3_update(&gs_ctx, &output_primitive, sizeof(output_primitive));
        const unsigned char cons_salt = emulate_cons ? 0x2B : 0x00;
        _mesa_blake3_update(&gs_ctx, &cons_salt, sizeof(cons_salt));
@@ -863,3 +875,16 @@
  
        /* VK_KHR_fragment_shading_rate */
        .pipelineFragmentShadingRate = info->cls_eng3d >= TURING_A,
+--- a/src/nouveau/compiler/nak_nir_lower_fs_inputs.c
++++ b/src/nouveau/compiler/nak_nir_lower_fs_inputs.c
+@@ -374,6 +374,10 @@
+       res = load_sample_pos_at(b, nir_load_sample_id(b), nak);
+       break;
+ 
++   case nir_intrinsic_load_sample_pos_from_id:
++      res = load_sample_pos_at(b, intrin->src[0].ssa, nak);
++      break;
++
+    case nir_intrinsic_load_input_vertex: {
+       const uint16_t addr = fs_input_intrin_addr(intrin, ctx->nak);
+       unsigned vertex_id = nir_src_as_uint(intrin->src[0]);

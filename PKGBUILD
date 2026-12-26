@@ -109,9 +109,7 @@ source=(
   "0048-nouveau-nvk-mesh-edge-cases.patch"
   "0049-nouveau-nvk-mesh-drop-tex-invalidate.patch"
   "0050-nouveau-nvk-mesh-per-launch-scan-draws.patch"
-  "0051-nouveau-nvk-mesh-indirect-serial-draws.patch"
   "0052-nouveau-nvk-barycentric-emulation.patch"
-  "0053-nouveau-nvk-barycentric-at-sample.patch"
 )
 
 # Rust crates required by Mesa NVK / NAK subprojects (Mesa 26.3.2)
@@ -203,12 +201,10 @@ sha256sums=('a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d'
             '4a80a9fd432ff9a3ae68d018e48dfc228474b0338c23d62af9204426d07b4641'
             'c10106b0c06187719994b56ad6d33fff5be83f9180c1b8ec3b5bf46abcd5c182'
             '90fa8e6f7fb37bb49f3a94a92c7a6d7830fd23d1797edf8b72752e84c7d99ab5'
-            'a970aba015f3b3ba1bd1a771193003cef01dbf17a9f8adb88bd805ad88548dfd'
+            '41e6f55c135cb3fff415b3cb5b7918a98c5d736f7f31844649248c11ccbb635f'
             '3263d4999c87c2100b5de9f2fd4adc0c43adb758f4ecea9c7c072e9cf76b0c8c'
             'fc21e009dc765b95ee255b1272c43d55006eae43d273e4e4082e0e89923460a2'
-            'd4400d92de73ca89e9f5e7b062fb90f093a773eed04d28cfbbec8dbd2952bfc3'
-            '8e13ef7ddd98b5544648cf68350de4a3d29daebbaf286d7346fcf5990f7769ab'
-            'd9e28ced9066d6e622367567402992bc9fab7e325d8282a81ac9762abf6de38b'
+            '9b29461fd31377f6f1bf68fdba7393bda46cdfc0e1c00abd136e137e65dff751'
             'b8aa498d22c9bbaf482329839bc5620c46be275a19a812e9a22a2b07529a642a'
             '67914ab451f3bfd2e69e5e9d2ef3858484e7074d63f204fd166ec391b54de21d'
             'ed646292ffc8188ef8ea4d1e0e0150fb15a5c2e12ad9b8fc191ae7a8a7f3c4b9'
@@ -239,7 +235,9 @@ sha256sums=('a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d'
             '5443807d6dff69373d433ab9ef5378ad8df50ca6298caf15de6e52e24aaf54d5'
             'db7d01726be8ab66ab32f9df467ae8b1148906685bbe75c82d1e65d7f5b3f841'
             '692fcb63b64b1758029e0a96ee63e049ce8c5948587f2f7208df04625e5f6b56'
-            '25aa4ce346d03a6dcd68dd8b4010bcb74e54e62c90c573f394c46eae99aba32d')
+            '25aa4ce346d03a6dcd68dd8b4010bcb74e54e62c90c573f394c46eae99aba32d'
+            
+            )
 
 prepare() {
   cd "mesa-${pkgver}"
