@@ -101,13 +101,8 @@ source=(
   "0040-nouveau-nvk-cooperative-matrix-replication.patch"
   "0041-nouveau-nvk-dgc-multi-draw-indirect-count-pre-turing.patch"
   "0042-nouveau-nvk-mesh-via-gs-pre-turing.patch"
-  "0043-nouveau-nvk-mesh-indirect-pre-turing.patch"
-  "0044-nouveau-nvk-mesh-task-shader-pre-turing.patch"
   "0045-nouveau-nak-fp64-atomics-cas-lowering.patch"
   "0046-nouveau-nak-compute-deriv-mode.patch"
-  "0048-nouveau-nvk-mesh-edge-cases.patch"
-  "0049-nouveau-nvk-mesh-drop-tex-invalidate.patch"
-  "0050-nouveau-nvk-mesh-per-launch-scan-draws.patch"
   "0052-nouveau-nvk-barycentric-emulation.patch"
 )
 
@@ -194,14 +189,9 @@ sha256sums=('a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d'
             '5e89c4ed9dd52264b508ff1495fb271b76247ed1d7cfc38ead4d03ee3f0e9496'
             'd3d19c84d7de350c6bd73d335ebb113efe5715618dc1d33b2b9c1663118acc97'
             'baaf88eebc1fb4156d413bd989eb6bd0a62347f41168845c4b6d07beae24e2c0'
-            '147ed02135c4db04cac6d9468a8921818f37c9b949d823e8f1347f5651cb97ae'
-            '8866f61a0c530804ca64c1368eb0995a4c4c6936669fa6dc6e66729a113eb822'
-            'f16b621f6ba3920cac795b9acf6f2eb3b2e248e03cb880197f3983617310ef3a'
+            '413b84cc857f14399262bdf6981e86c9be0e18bf95bcd152a473c8715adbcaa3'
             '4a80a9fd432ff9a3ae68d018e48dfc228474b0338c23d62af9204426d07b4641'
             '930474af752fef856d0787723580c17a9a9db9d0908bfbf8963db0ff6b712bd0'
-            '41e6f55c135cb3fff415b3cb5b7918a98c5d736f7f31844649248c11ccbb635f'
-            '3263d4999c87c2100b5de9f2fd4adc0c43adb758f4ecea9c7c072e9cf76b0c8c'
-            'fc21e009dc765b95ee255b1272c43d55006eae43d273e4e4082e0e89923460a2'
             '9b29461fd31377f6f1bf68fdba7393bda46cdfc0e1c00abd136e137e65dff751'
             'b8aa498d22c9bbaf482329839bc5620c46be275a19a812e9a22a2b07529a642a'
             '67914ab451f3bfd2e69e5e9d2ef3858484e7074d63f204fd166ec391b54de21d'
@@ -234,6 +224,11 @@ sha256sums=('a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d'
             'db7d01726be8ab66ab32f9df467ae8b1148906685bbe75c82d1e65d7f5b3f841'
             '692fcb63b64b1758029e0a96ee63e049ce8c5948587f2f7208df04625e5f6b56'
             '25aa4ce346d03a6dcd68dd8b4010bcb74e54e62c90c573f394c46eae99aba32d'
+            
+            
+            
+            
+            
             
             
             )
