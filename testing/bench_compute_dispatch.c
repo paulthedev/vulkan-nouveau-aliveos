@@ -73,7 +73,6 @@ static uint32_t find_mem_type(VkPhysicalDevice phys, uint32_t filter, VkMemoryPr
 static int validate_dispatches(VkDevice dev, VkQueue queue, VkCommandPool pool,
                                VkPipeline pipe, VkPipelineLayout layout,
                                VkDescriptorSet dset, VkBuffer buf, uint32_t * mapped) {
-    (void)buf;
     const int n = 8;
     mapped[0] = 1u;
 
@@ -93,8 +92,27 @@ static int validate_dispatches(VkDevice dev, VkQueue queue, VkCommandPool pool,
     VK_CHECK(vkBeginCommandBuffer(cmd, &cbbi));
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &dset, 0, NULL);
-    for (int i = 0; i < n; i++)
+    /* Each dispatch does a non-atomic read-modify-write of mapped[0], so
+     * back-to-back dispatches race without a barrier between them. */
+    VkBufferMemoryBarrier b = {
+        .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER,
+        .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
+        .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .buffer = buf,
+        .offset = 0,
+        .size = VK_WHOLE_SIZE,
+    };
+    for (int i = 0; i < n; i++) {
         vkCmdDispatch(cmd, 1, 1, 1);
+        if (i + 1 < n) {
+            vkCmdPipelineBarrier(cmd,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                0, 0, NULL, 1, &b, 0, NULL);
+        }
+    }
     VK_CHECK(vkEndCommandBuffer(cmd));
 
     VkFence fence;

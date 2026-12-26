@@ -4164,6 +4164,28 @@ int main(void)
         en16.pNext = &enf16;
     }
 
+    VkPhysicalDeviceDescriptorIndexingFeatures endi = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES,
+    };
+    {
+        VkPhysicalDeviceDescriptorIndexingFeatures sup = {
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES,
+        };
+        VkPhysicalDeviceFeatures2 q2 = {
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+            .pNext = &sup,
+        };
+        vkGetPhysicalDeviceFeatures2(ctx.phys, &q2);
+        endi.runtimeDescriptorArray = sup.runtimeDescriptorArray;
+        endi.shaderSampledImageArrayNonUniformIndexing =
+            sup.shaderSampledImageArrayNonUniformIndexing;
+        endi.descriptorBindingPartiallyBound =
+            sup.descriptorBindingPartiallyBound;
+        endi.descriptorBindingVariableDescriptorCount =
+            sup.descriptorBindingVariableDescriptorCount;
+    }
+    enf16.pNext = &endi;
+
     VkDeviceCreateInfo dci = {
         .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
         .pNext = &en16,
