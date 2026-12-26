@@ -1,0 +1,151 @@
+# NVK: cover barycentric at_sample variants in the pre-Turing
+# emulation (0052 follow-up).
+#
+# 0052 left *_at_sample pipelines untransformed because the
+# FS rewrite needs the position of an arbitrary sample.
+# NAK already loads sample positions from the driver CB
+# table for load_sample_pos; add the matching
+# load_sample_pos_from_id case there, and wire
+# load_barycentric_(coord_)at_sample,
+# load_interpolated_input with an at_sample barycentric,
+# and interp_deref_at_sample through the same
+# derivative-based reconstruction (pixel centre plus
+# (sample_pos(id) - 0.5) * derivative).
+#
+# Verified on GM108: interpolateAtSample(vpos, 0) and
+# interpolateAtSample(gl_BaryCoordNoPerspEXT, 0) at pixel
+# centre match the pixel-centre values; 0052 tests and
+# regressions still pass.
+#
+--- a/src/vulkan/runtime/vk_pipeline.c
++++ b/src/vulkan/runtime/vk_pipeline.c
+@@ -2170,6 +2170,7 @@
+    BARY_VARIANT_CENTROID,
+    BARY_VARIANT_SAMPLE,
+    BARY_VARIANT_AT_OFFSET,
++   BARY_VARIANT_AT_SAMPLE,
+ };
+ 
+ /* No-perspective barycentric weights at the position selected
+@@ -2205,6 +2206,18 @@
+                                     nir_channel(b, dx, 0)));
+       py = nir_fadd(b, py, nir_fmul(b, nir_channel(b, offset, 1),
+                                     nir_channel(b, dy, 1)));
++   } else if (variant == BARY_VARIANT_AT_SAMPLE) {
++      /* offset is a sample id: reconstruct that sample's
++       * position (same CB table NAK uses for its own
++       * barycentric-at-sample lowering) and step from the
++       * pixel centre by the derivative. */
++      nir_def *spos_id = nir_load_sample_pos_from_id(b, 32, offset);
++      nir_def *ox = nir_fsub(b, nir_channel(b, spos_id, 0),
++                             nir_imm_float(b, 0.5f));
++      nir_def *oy = nir_fsub(b, nir_channel(b, spos_id, 1),
++                             nir_imm_float(b, 0.5f));
++      px = nir_fadd(b, px, nir_fmul(b, ox, nir_channel(b, dx, 0)));
++      py = nir_fadd(b, py, nir_fmul(b, oy, nir_channel(b, dy, 1)));
+    }
+ 
+    return bary_solve(b, ctx, nir_vec2(b, px, py));
+@@ -2226,6 +2239,10 @@
+    case nir_intrinsic_load_barycentric_at_offset:
+       *offset_out = src0;
+       return BARY_VARIANT_AT_OFFSET;
++   case nir_intrinsic_load_barycentric_coord_at_sample:
++   case nir_intrinsic_load_barycentric_at_sample:
++      *offset_out = src0;
++      return BARY_VARIANT_AT_SAMPLE;
+    default:
+       return BARY_VARIANT_PIXEL;
+    }
+@@ -2286,9 +2303,6 @@
+ 
+             if (bary_is_coord_intrinsic(intr->intrinsic)) {
+                *needs_bary = true;
+-               if (intr->intrinsic ==
+-                   nir_intrinsic_load_barycentric_coord_at_sample)
+-                  return false;
+                continue;
+             }
+ 
+@@ -2298,9 +2312,6 @@
+                if (bary == NULL || !bary_is_plain_intrinsic(bary->intrinsic))
+                   return false;
+                *needs_bary = true;
+-               if (bary->intrinsic ==
+-                   nir_intrinsic_load_barycentric_at_sample)
+-                  return false;
+                if (intr->def.bit_size != 32)
+                   return false;
+ 
+@@ -2342,8 +2353,6 @@
+                 intr->intrinsic == nir_intrinsic_interp_deref_at_offset ||
+                 intr->intrinsic == nir_intrinsic_interp_deref_at_vertex) {
+                *needs_bary = true;
+-               if (intr->intrinsic == nir_intrinsic_interp_deref_at_sample)
+-                  return false;
+                nir_deref_instr *deref = nir_src_as_deref(intr->src[0]);
+                if (deref == NULL ||
+                    deref->deref_type != nir_deref_type_var)
+@@ -2418,6 +2427,7 @@
+             if (bary_is_coord_intrinsic(intr->intrinsic) ||
+                 intr->intrinsic == nir_intrinsic_load_interpolated_input ||
+                 intr->intrinsic == nir_intrinsic_interp_deref_at_centroid ||
++                intr->intrinsic == nir_intrinsic_interp_deref_at_sample ||
+                 intr->intrinsic == nir_intrinsic_interp_deref_at_offset ||
+                 intr->intrinsic == nir_intrinsic_interp_deref_at_vertex) {
+                if (count < ARRAY_SIZE(list)) {
+@@ -2437,9 +2447,9 @@
+ 
+       if (bary_is_coord_intrinsic(intr->intrinsic)) {
+          nir_def *off = NULL;
+-         nir_def *lambda = bary_lambda_at(
+-            &b, ctx, bary_variant_of(intr->intrinsic, &off, intr->src[0].ssa),
+-            off);
++         enum bary_variant variant =
++            bary_variant_of(intr->intrinsic, &off, intr->src[0].ssa);
++         nir_def *lambda = bary_lambda_at(&b, ctx, variant, off);
+          if (nir_intrinsic_interp_mode(intr) != INTERP_MODE_NOPERSPECTIVE)
+             lambda = bary_perspective(&b, ctx, lambda);
+          res = lambda;
+@@ -2465,9 +2475,9 @@
+             }
+             assert(input != NULL);
+             nir_def *off = NULL;
+-            lambda = bary_lambda_at(
+-               &b, ctx, bary_variant_of(bary->intrinsic, &off, bary->src[0].ssa),
+-               off);
++            enum bary_variant variant =
++               bary_variant_of(bary->intrinsic, &off, bary->src[0].ssa);
++            lambda = bary_lambda_at(&b, ctx, variant, off);
+             if (nir_intrinsic_interp_mode(intr) !=
+                 INTERP_MODE_NOPERSPECTIVE)
+                lambda = bary_perspective(&b, ctx, lambda);
+@@ -2500,11 +2510,13 @@
+                enum bary_variant variant =
+                   intr->intrinsic == nir_intrinsic_interp_deref_at_offset
+                      ? BARY_VARIANT_AT_OFFSET
+-                     : BARY_VARIANT_CENTROID;
++                     : intr->intrinsic == nir_intrinsic_interp_deref_at_sample
++                        ? BARY_VARIANT_AT_SAMPLE
++                        : BARY_VARIANT_CENTROID;
+                lambda = bary_lambda_at(
+                   &b, ctx, variant,
+-                  variant == BARY_VARIANT_AT_OFFSET ? intr->src[1].ssa
+-                                                    : NULL);
++                  variant == BARY_VARIANT_CENTROID ? NULL
++                                                    : intr->src[1].ssa);
+                if (var->data.interpolation != INTERP_MODE_NOPERSPECTIVE)
+                   lambda = bary_perspective(&b, ctx, lambda);
+             }
+--- a/src/nouveau/compiler/nak_nir_lower_fs_inputs.c
++++ b/src/nouveau/compiler/nak_nir_lower_fs_inputs.c
+@@ -374,6 +374,9 @@
+       res = load_sample_pos_at(b, nir_load_sample_id(b), nak);
+       break;
+ 
++   case nir_intrinsic_load_sample_pos_from_id:
++      res = load_sample_pos_at(b, intrin->src[0].ssa, nak);
++      break;
+ 
+    case nir_intrinsic_load_input_vertex: {
+       const uint16_t addr = fs_input_intrin_addr(intrin, ctx->nak);
