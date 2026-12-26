@@ -74,10 +74,8 @@ source=(
   "0012-nouveau-nvk-fermi-tex-pool-and-flush.patch"
   "0013-nouveau-nvk-enable-compression.patch"
   "0014-nouveau-nvk-skip-redundant-sync-exec.patch"
-  "0015-nouveau-nvk-page-align-compression.patch"
   "0016-nouveau-nvk-wayland-feedback-queue.patch"
   "0017-nouveau-nvk-wayland-cross-gpu-explicit-sync.patch"
-  "0018-nouveau-nvk-zcull-comp-page.patch"
   "0019-nouveau-nak-promote-literals-to-constant-bank.patch"
   "0020-nouveau-nvk-nak-vectorize-bounded-ubo-loads.patch"
   "0021-nouveau-nvk-page-align-image-va.patch"
@@ -99,7 +97,6 @@ source=(
   "0038-nouveau-nvk-conservative-raster-gs-emulation.patch"
   "0039-nouveau-nvk-draw-indirect-count-pre-turing.patch"
   "0040-nouveau-nvk-cooperative-matrix-replication.patch"
-  "0041-nouveau-nvk-dgc-multi-draw-indirect-count-pre-turing.patch"
   "0042-nouveau-nvk-mesh-via-gs-pre-turing.patch"
   "0045-nouveau-nak-fp64-atomics-cas-lowering.patch"
   "0046-nouveau-nak-compute-deriv-mode.patch"
@@ -161,12 +158,10 @@ sha256sums=('a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d'
             '4b3a23871376ccf51834eebe86af9e8b787f00b2305bf1483c64d65fa76a193d'
             '65f68bcd8acf8ace53491ccb57c85d92a5462f41435028419442bc8dd15ef087'
             '09b4cdd1a899efadc34a5598ae29d09e321c54dd82282589ec653810153665c5'
-            'f98f82dc6e84ac283e44fd90a177ffed925f25f85eb4b286ff39ca4bac9034b1'
+            '915ad3bdb2e1b5401d90ea1bb5289213018b1b52b4e63b5364ffeff8ba924285'
             '92d9c5da1f8f43c6758e2619f2c69f3d8a5950e0927111d2b640d7a1bfc0518e'
-            '25ba3de2ee40227a59b40ce0e462a3c31e0574fb74b6234bcd09d4183153722c'
             '8d74f0d7d5a404e0d648c4ca43a1aae974c8d8f51a3be06c25eced28d8c97583'
             'a23e2fd464beeb8f0173d2116a50f45648ef8639c5548a45271110c9000e3e66'
-            '10a5a6a74480f612be1aa1e07363f2d756a0b2ee65944cfa40f55bc082b6618e'
             '395b7ce9ebd4eb069ee2a96f6dc515d596eef5d9eb1b2a9047b5de53002e603d'
             '4505583cd1965c53c07a0f10ba4155f009dc1ace3db5f52edc896525ef905139'
             '375c05e4e1532f43ffef41fb94f2fa989de40793e37909fca92291b4ba4ac118'
@@ -186,9 +181,8 @@ sha256sums=('a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d'
             '9a5094b663bc31b35fcf07faf0e50408fccd67917e6a127f55594b5e9b44453c'
             '5b0f59fcba1a262c81736f5228562d1dbfde8b4b68cf5d938d91400aca4536dc'
             '4193d08c4ab245ba81c3f77b914906ff5ebc0a8b1f10b3667009a937f6a39012'
-            '5e89c4ed9dd52264b508ff1495fb271b76247ed1d7cfc38ead4d03ee3f0e9496'
+            'a82f32505972d49bfd7aa28e915113f7806dd63ba733d88fea43f731aee581cf'
             'd3d19c84d7de350c6bd73d335ebb113efe5715618dc1d33b2b9c1663118acc97'
-            'baaf88eebc1fb4156d413bd989eb6bd0a62347f41168845c4b6d07beae24e2c0'
             '413b84cc857f14399262bdf6981e86c9be0e18bf95bcd152a473c8715adbcaa3'
             '4a80a9fd432ff9a3ae68d018e48dfc228474b0338c23d62af9204426d07b4641'
             '930474af752fef856d0787723580c17a9a9db9d0908bfbf8963db0ff6b712bd0'
@@ -224,6 +218,9 @@ sha256sums=('a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d'
             'db7d01726be8ab66ab32f9df467ae8b1148906685bbe75c82d1e65d7f5b3f841'
             '692fcb63b64b1758029e0a96ee63e049ce8c5948587f2f7208df04625e5f6b56'
             '25aa4ce346d03a6dcd68dd8b4010bcb74e54e62c90c573f394c46eae99aba32d'
+            
+            
+            
             
             
             
