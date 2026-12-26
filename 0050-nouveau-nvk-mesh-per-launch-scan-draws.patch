@@ -1,0 +1,128 @@
+# NVK: per-launch scan draws for direct grids (mode 3).
+#
+# Concurrent GS point invocations in scan mode race on the
+# shared staging slots: only the last finisher's primitives
+# are reliable (verified: a mid-draw launch's triangle is
+# corrupted by its neighbours).  Direct scan batches now
+# record one GS draw per launch instead of one draw per
+# batch: the draw_slot sentinel carries the batch-local
+# launch index, the GS prologue looks it up in the dims
+# slots (mode word 3), and each draw fetches a preset
+# {1,1,0,0} count struct at scratch+8.  One invocation per
+# draw cannot race.  Indirect waves keep the batched
+# scan draws (launch counts are GPU-side only there) and
+# retain the race limitation documented in 0048.
+#
+# Verified on GM108: a 200-launch direct draw raising
+# only on launch 5 (mid-batch primid) now renders
+# correctly, alongside the full mesh suite and
+# regressions.
+#
+--- a/src/vulkan/runtime/vk_pipeline.c
++++ b/src/vulkan/runtime/vk_pipeline.c
+@@ -4161,11 +4161,34 @@
+                        nir_iadd_imm(&pb, cur_launch, 1), 0x1);
+          nir_pop_loop(&pb, scan_loop);
+       }
++      /* Mode 3 (direct per-launch scan draws): the launch
++       * index is encoded in the draw_slot sentinel instead
++       * of the primitive attribute; one GS invocation per
++       * draw, so no staging race. */
++      nir_def *dec_launch = nir_iand_imm(&pb, launch_idx, 0xfff);
++      nir_def *dec_dims = nir_load_global(
++         &pb, 4, 32,
++         nir_bcsel(
++            &pb, nir_ult_imm(&pb, dec_launch, 2047),
++            nir_iadd(&pb,
++                     nir_iadd_imm(&pb, nir_load_mesh_scratch_address(&pb),
++                                  EMU_SCRATCH_DIMS_OFF),
++                     nir_imul_imm(&pb, nir_u2u64(&pb, dec_launch), 16)),
++            nir_isub(&pb,
++                     nir_iadd_imm(&pb, nir_load_mesh_scratch_address(&pb),
++                                  EMU_SCAN_OVF_TOP_OFF),
++                     nir_imul_imm(&pb,
++                                  nir_u2u64(&pb, nir_iadd_imm(&pb, dec_launch,
++                                                              -2047)),
++                                  16))),
++         .align_mul = 4);
++      nir_def *is_mode3 = nir_ieq_imm(&pb, mode, 3);
+       nir_def *use_scan = nir_iand(
+          &pb, nir_ine_imm(&pb, mode, 0),
+          nir_ine_imm(&pb, nir_load_var(&pb, found_var), 0));
+       launch_idx = nir_bcsel(&pb, use_scan,
+                              nir_load_var(&pb, launch_var), launch_idx);
++      launch_idx = nir_bcsel(&pb, is_mode3, dec_launch, launch_idx);
+       nir_def *scan_dims = nir_load_var(&pb, dims_var);
+       nir_def *root_dims = nir_load_mesh_dispatch_dims(&pb);
+       emu_dims = nir_vec3(
+@@ -4179,6 +4202,9 @@
+       emu_lin = nir_bcsel(&pb, use_scan,
+                           nir_isub(&pb, primid, nir_load_var(&pb, cum_var)),
+                           primid);
++      emu_dims = nir_bcsel(&pb, is_mode3,
++                           nir_trim_vector(&pb, dec_dims, 3), emu_dims);
++      emu_lin = nir_bcsel(&pb, is_mode3, nir_imm_int(&pb, 0), emu_lin);
+       }
+    }
+ 
+--- a/src/nouveau/vulkan/nvk_cmd_draw.c
++++ b/src/nouveau/vulkan/nvk_cmd_draw.c
+@@ -6102,12 +6102,14 @@
+             const uint32_t batch_base = batch_bx;
+             memset(view_scratch_mem->mem->map, 0, NVK_MESH_SCRATCH_SIZE);
+             ((uint32_t *)view_scratch_mem->mem->map)[1] = 1;
++            ((uint32_t *)view_scratch_mem->mem->map)[2] = 1;
++            ((uint32_t *)view_scratch_mem->mem->map)[3] = 1;
+             /* Per-batch total slot instance word (see the draw
+              * fetch below; batch 0 uses scratch+0). */
+             if (batch > 0)
+                ((uint32_t *)view_scratch_mem->mem->map)[4096 + (batch & 0xfff)] = 1;
+             ((uint32_t *)view_scratch_mem->mem->map)[NVK_MESH_SCAN_MODE_OFF / 4] =
+-               per_launch_mode ? 0 : 1;
++               per_launch_mode ? 0 : 3;
+ 
+             if (!first_view || batch > 0) {
+                /* draw.view_index in the root table changed;
+@@ -6204,20 +6206,33 @@
+                                                view_scratch_addr + 16384 + k * 16, 16);
+                }
+             } else {
+-               /* Dims and draw params come from scratch (written by the
+-                * task shader): slot 0 dims at +16, {total,1,0,0} at +0. */
++               /* Per-launch scan draws (mode 3): one GS
++                * invocation per draw, launch index encoded in
++                * the draw_slot sentinel; the GS looks the
++                * launch up in the dims slots.  One point per
++                * draw ({1,1,0,0} preset at scratch+8), so no
++                * concurrent invocations race on staging. */
+                p = nvk_cmd_buffer_push(cmd, 1);
+                P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_SET_MESH_DIMS));
+                nv_push_update_count(p, 3);
+                nvk_cmd_buffer_push_indirect(cmd, view_scratch_addr + 16, 12);
+ 
+-               p = nvk_cmd_buffer_push(cmd, 2);
+-               P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_DRAW));
+-               P_INLINE_DATA(p, 0 /* draw_index */);
+-               nv_push_update_count(p, 4);
+-               nvk_cmd_buffer_push_indirect(cmd,
+-                  view_scratch_addr +
+-                     (batch ? 16384 + ((batch & 0xfff) - 1) * 4 : 0), 16);
++               const uint64_t batch_launches =
++                  (uint64_t)batch_sx * batch_sy * batch_sz;
++               for (uint64_t k = 0; k < batch_launches; k++) {
++                  if (k > 0) {
++                     p = nvk_cmd_buffer_push(cmd, 2);
++                     P_IMMD(p, NV9097, INVALIDATE_SHADER_CACHES, {
++                           .constant = true,
++                        });
++                  }
++                  p = nvk_cmd_buffer_push(cmd, 2);
++                  P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_DRAW));
++                  P_INLINE_DATA(p, 0x80000000u | (uint32_t)k);
++                  nv_push_update_count(p, 4);
++                  nvk_cmd_buffer_push_indirect(cmd,
++                                               view_scratch_addr + 8, 16);
++               }
+             }
+             if (per_launch_mode)
+                break;

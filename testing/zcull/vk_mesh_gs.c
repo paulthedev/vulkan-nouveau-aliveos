@@ -1722,6 +1722,7 @@ int main(void)
         { "mesh int8 reduce capture 1x1x1", 43, 1 },
         { "task 2048 launches uniform", 3, 2048 },
         { "mesh loopchain 1x1x1", 46, 1 },
+        { "task bigpayload 200 launches 199only", 47, 200 },
         { "task bigpayload indirect 200", 48, 1 },
     };
     int failures = 0;
