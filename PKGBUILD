@@ -72,7 +72,7 @@ source=(
   "0010-nouveau-nak-SM20-lower-al2p-to-iadd-on-Fermi.patch"
   "0011-nouveau-nvk-conditional-fermi-drains-and-descriptor-cache.patch"
   "0012-nouveau-nvk-fermi-tex-pool-and-flush.patch"
-  "0013-nouveau-nvk-enable-maxwell-compression.patch"
+  "0013-nouveau-nvk-enable-compression.patch"
   "0014-nouveau-nvk-skip-redundant-sync-exec.patch"
   "0015-nouveau-nvk-page-align-compression.patch"
   "0016-nouveau-nvk-wayland-feedback-queue.patch"
@@ -98,14 +98,13 @@ source=(
   "0037-nouveau-nvk-fermi-tex-cache-flush-invalidate.patch"
   "0038-nouveau-nvk-conservative-raster-gs-emulation.patch"
   "0039-nouveau-nvk-draw-indirect-count-pre-turing.patch"
-  "0040-nouveau-nvk-cooperative-matrix-maxwell.patch"
+  "0040-nouveau-nvk-cooperative-matrix-replication.patch"
   "0041-nouveau-nvk-dgc-multi-draw-indirect-count-pre-turing.patch"
-  "0042-nouveau-nvk-mesh-via-gs-maxwell.patch"
+  "0042-nouveau-nvk-mesh-via-gs-pre-turing.patch"
   "0043-nouveau-nvk-mesh-indirect-pre-turing.patch"
   "0044-nouveau-nvk-mesh-task-shader-pre-turing.patch"
-  "0045-nouveau-nak-fp64-atomics-maxwell.patch"
+  "0045-nouveau-nak-fp64-atomics-cas-lowering.patch"
   "0046-nouveau-nak-compute-deriv-mode.patch"
-  "0047-nouveau-nvk-compute-derivatives-maxwell.patch"
   "0048-nouveau-nvk-mesh-edge-cases.patch"
   "0049-nouveau-nvk-mesh-drop-tex-invalidate.patch"
   "0050-nouveau-nvk-mesh-per-launch-scan-draws.patch"
@@ -199,8 +198,7 @@ sha256sums=('a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d'
             '8866f61a0c530804ca64c1368eb0995a4c4c6936669fa6dc6e66729a113eb822'
             'f16b621f6ba3920cac795b9acf6f2eb3b2e248e03cb880197f3983617310ef3a'
             '4a80a9fd432ff9a3ae68d018e48dfc228474b0338c23d62af9204426d07b4641'
-            'c10106b0c06187719994b56ad6d33fff5be83f9180c1b8ec3b5bf46abcd5c182'
-            '90fa8e6f7fb37bb49f3a94a92c7a6d7830fd23d1797edf8b72752e84c7d99ab5'
+            '930474af752fef856d0787723580c17a9a9db9d0908bfbf8963db0ff6b712bd0'
             '41e6f55c135cb3fff415b3cb5b7918a98c5d736f7f31844649248c11ccbb635f'
             '3263d4999c87c2100b5de9f2fd4adc0c43adb758f4ecea9c7c072e9cf76b0c8c'
             'fc21e009dc765b95ee255b1272c43d55006eae43d273e4e4082e0e89923460a2'
@@ -236,6 +234,7 @@ sha256sums=('a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d'
             'db7d01726be8ab66ab32f9df467ae8b1148906685bbe75c82d1e65d7f5b3f841'
             '692fcb63b64b1758029e0a96ee63e049ce8c5948587f2f7208df04625e5f6b56'
             '25aa4ce346d03a6dcd68dd8b4010bcb74e54e62c90c573f394c46eae99aba32d'
+            
             
             )
 
