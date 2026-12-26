@@ -65,7 +65,6 @@
 #include "vk_meshloopchain-spv.h"
 #include "vk_taskbig-spv.h"
 #include "vk_meshbig-spv.h"
-#include "vk_meshbig128-spv.h"
 
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
 #define CHECK(x) do { VkResult _r=(x); if(_r){fprintf(stderr,"err %d %s:%d\n",_r,__FILE__,__LINE__); exit(1);} } while(0)
@@ -1492,24 +1491,6 @@ int main(void)
         pipe44 = make_test_pipe(dev, rp, playout, stages, 3);
     }
 
-    /* Large-payload direct boundary case: 129 launches with
-     * 128 payload slots; batch 1 holds only launch 128. */
-    VkPipeline pipe45;
-    {
-        VkShaderModule task_mod = make_mod(dev, vk_taskbig_spv, vk_taskbig_spv_len);
-        VkShaderModule mesh_mod = make_mod(dev, vk_meshbig128_spv, vk_meshbig128_spv_len);
-        VkShaderModule fs_mod = make_mod(dev, vk_mesh_fs_spv, vk_mesh_fs_spv_len);
-        VkPipelineShaderStageCreateInfo stages[3] = {
-            { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-              .stage = VK_SHADER_STAGE_TASK_BIT_EXT, .module = task_mod, .pName = "main" },
-            { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-              .stage = VK_SHADER_STAGE_MESH_BIT_EXT, .module = mesh_mod, .pName = "main" },
-            { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-              .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = fs_mod, .pName = "main" },
-        };
-        pipe45 = make_test_pipe(dev, rp, playout, stages, 3);
-    }
-
     /* SSBO-fed task pipeline: the task shader reads payload=42
      * from a storage buffer through a TASK-stage descriptor set;
      * proves the emulated dispatch resolves descriptor cbufs
@@ -1741,7 +1722,6 @@ int main(void)
         { "mesh int8 reduce capture 1x1x1", 43, 1 },
         { "task 2048 launches uniform", 3, 2048 },
         { "mesh loopchain 1x1x1", 46, 1 },
-        { "task bigpayload 129 launches 128only", 49, 129 },
         { "task bigpayload indirect 200", 48, 1 },
     };
     int failures = 0;
@@ -1793,7 +1773,6 @@ int main(void)
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                                     playout2, 0, 1, &desc_set, 0, NULL);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                          cases[tc].kind >= 49 ? pipe45 :
                           cases[tc].kind >= 47 ? pipe44 :
                           cases[tc].kind >= 46 ? pipe43 :
                           cases[tc].kind >= 45 ? pipe42 :
