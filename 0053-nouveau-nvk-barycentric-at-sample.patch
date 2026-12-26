@@ -137,15 +137,3 @@
                 if (var->data.interpolation != INTERP_MODE_NOPERSPECTIVE)
                    lambda = bary_perspective(&b, ctx, lambda);
              }
---- a/src/nouveau/compiler/nak_nir_lower_fs_inputs.c
-+++ b/src/nouveau/compiler/nak_nir_lower_fs_inputs.c
-@@ -374,6 +374,9 @@
-       res = load_sample_pos_at(b, nir_load_sample_id(b), nak);
-       break;
- 
-+   case nir_intrinsic_load_sample_pos_from_id:
-+      res = load_sample_pos_at(b, intrin->src[0].ssa, nak);
-+      break;
- 
-    case nir_intrinsic_load_input_vertex: {
-       const uint16_t addr = fs_input_intrin_addr(intrin, ctx->nak);

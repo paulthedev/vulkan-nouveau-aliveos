@@ -37,7 +37,7 @@
 #
 --- a/src/vulkan/runtime/vk_device.h
 +++ b/src/vulkan/runtime/vk_device.h
-@@ -154,6 +154,11 @@
+@@ -154,6 +154,12 @@
      * rasterizer has no conservative support (pre-Maxwell-B NVK). */
     bool emulate_conservative_raster_with_gs;
  
@@ -46,9 +46,10 @@
 +    * barycentric solve).  Set by drivers whose hardware has no
 +    * barycentric attribute slots (pre-Turing NVK). */
 +   bool emulate_barycentric_with_gs;
- 
++
     /** Emulate mesh shaders with an injected geometry shader (the
      * mesh stage is rewritten to a GS that executes the mesh body
+     * serially per workgroup and emits its primitives).  Set by
 --- a/src/vulkan/runtime/vk_pipeline.c
 +++ b/src/vulkan/runtime/vk_pipeline.c
 @@ -2090,6 +2090,451 @@
