@@ -1382,9 +1382,14 @@ whatever breaks probably scales with descriptor churn.
     verification. Passes on GM108 (Maxwell path). Running it on Fermi
     hardware after `0037` is the remaining validation for the pitch theory.
 
-- [ ] **Bisect `[15]`'s 14 sub-cases.** `sampler_lod_cts` has 14 cases
+[x] **Bisect `[15]`'s 14 sub-cases.** `sampler_lod_cts` has 14 cases
       (nearest/linear × equal/select/bias). Find which single case poisons the
       following compute dispatch. Mechanical, safe, no upscaler needed.
+      **Checked 2026-12-26 on GM108 (Maxwell): does not reproduce** -
+      `VK_SMOKE_ONLY="[15][20]" ./vk_smoke` passes fully (all 14 sampler_lod
+      sub-cases correct values, `[20]` grid exact). The cross-test sampler
+      leak is Fermi-only (KEPLER_COMPUTE_A pool/TIC-cache paths, cf. `0013`/
+      `0037`); needs Fermi hardware to bisect further.
 
 - [x] **Descriptor slot reuse across command buffers.** NVK caches `TIC`/`TSC`
       per command buffer (`fermi_tex[stage][128]`, §8.1). Confirm the cache is
