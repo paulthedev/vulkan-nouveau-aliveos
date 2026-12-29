@@ -114,6 +114,17 @@ source=(
   "0052-nouveau-nak-phi-web-home-persistence.patch"
   "0053-nouveau-nak-cycles-stats-logging.patch"
   "0054-nouveau-nak-sm20-bar-dst-rz.patch"
+  "0055-nouveau-nvk-mesh-via-gs-pre-turing.patch"
+  "0056-nouveau-nvk-nir-dump-and-replay.patch"
+  "0057-nouveau-nak-remat-constants.patch"
+  "0058-nouveau-nvk-flatten-uniform-ifs.patch"
+  "0059-nouveau-nak-flatten-divergent-ifs.patch"
+  "0060-nouveau-nvk-barycentric-emulation.patch"
+  "0061-nouveau-nvk-divergent-texture-waterfall.patch"
+  "0062-nouveau-nak-xmad-integer-dot-lowering.patch"
+  "0063-nouveau-nvk-frame-stats-logging.patch"
+  "0064-nouveau-nak-nvk-preserve-no-signed-zero.patch"
+  "0065-nouveau-nvk-link-maxwell1-gpl-stages.patch"
 )
 
 # Rust crates required by Mesa NVK / NAK subprojects (Mesa 26.3.2)
@@ -213,7 +224,17 @@ sha256sums=('a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d'
             'a817d7a91bf4feee4a3251fc0b91bc661cda04e5b26db52e7815af168440296d'
             '5d0aeda69dac52caa0f62360f7183db40d2a0339f42c256c6d62156b1743df99'
             'd4a16aacf1d2ba9fd799d1503433343fd854aeb2ab6b2be4f41d649cf579d9bf'
-            'b8aa498d22c9bbaf482329839bc5620c46be275a19a812e9a22a2b07529a642a'
+            'c85aa5f9cdf7e3ab193a4c939f2980ab09881e8b4ace9a3350150bb4c5087043'
+            'ae137f1574ebc23454c09477280c04466f4ff90cda1f464cfd6c174fba20d2bf'
+            'c07029bbcc12dec6779372aef966a87c137710b82afed92f34ad29f04e7ce16e'
+            '8e7d998e415f208cd114cb540ee274cbf46cd19e26864c3959cb99195860ff6e'
+            '675da8d0ca44bb9f93e352a1a48f897ccabaa35721234bd8354e63b90b9930cb'
+            '2cc28accd98fcf2ed4bcd1be1833427586097d53713dc58fecae547c9cfc82f3'
+            'c5f127e6bac2878e0817c3187fa6b156c6fba4bf55d555bdf7c82b967b2de72a'
+            '145bcaf7256d1ec07b39a39d85a9f4c69724f8a858dc4c6032647c36dd3341b1'
+            'dc632956c8c43b63f8d06958c05e6f54494838127335f6deb642facd8228eb69'
+            'f11d643fbe874b57b4569f162b4b646ad91225c7c0907388394c3a7667847f36'
+            '19d387d950c135866a6a4997a6542b5ffa65127bd2c73e6195f88e654d985427'
             '67914ab451f3bfd2e69e5e9d2ef3858484e7074d63f204fd166ec391b54de21d'
             'ed646292ffc8188ef8ea4d1e0e0150fb15a5c2e12ad9b8fc191ae7a8a7f3c4b9'
             '7f9f832470494906d1fca5329f8ab5791cc60beb230c74815dff541cbd2b5ca0'
