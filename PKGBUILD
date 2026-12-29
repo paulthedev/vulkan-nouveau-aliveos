@@ -125,6 +125,7 @@ source=(
   "0063-nouveau-nvk-frame-stats-logging.patch"
   "0064-nouveau-nak-nvk-preserve-no-signed-zero.patch"
   "0065-nouveau-nvk-link-maxwell1-gpl-stages.patch"
+  "0066-nouveau-nvk-promote-fragment-ubos-constant-bank.patch"
 )
 
 # Rust crates required by Mesa NVK / NAK subprojects (Mesa 26.3.2)
@@ -235,6 +236,7 @@ sha256sums=('a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d'
             'dc632956c8c43b63f8d06958c05e6f54494838127335f6deb642facd8228eb69'
             'f11d643fbe874b57b4569f162b4b646ad91225c7c0907388394c3a7667847f36'
             '19d387d950c135866a6a4997a6542b5ffa65127bd2c73e6195f88e654d985427'
+            '8e1fbbe970c00d73893c0091ccfd86a72f3135092c9ecefa0388875a6ac71f75'
             '67914ab451f3bfd2e69e5e9d2ef3858484e7074d63f204fd166ec391b54de21d'
             'ed646292ffc8188ef8ea4d1e0e0150fb15a5c2e12ad9b8fc191ae7a8a7f3c4b9'
             '7f9f832470494906d1fca5329f8ab5791cc60beb230c74815dff541cbd2b5ca0'
