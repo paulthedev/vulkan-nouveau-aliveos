@@ -1,0 +1,260 @@
+# NAK: fold 8/16-bit constant extracts from 32-bit ldc_nv loads.
+#
+# DXVK's D3D9 shaders pack sampler/image indices and color bytes into 32-bit
+# push constant words and extract bytes or 16-bit halves.  NAK emitted a
+# 32-bit constant load plus shifts/PRMTs for each extraction.  Fold
+# extract_u8 / extract_u16 chains over ldc_nv into a single 8/16-bit constant
+# load at base + bit/8, matching the blob's ld.u8 / ld.u16, and elide the
+# redundant zero-extension PRMT in from_nir for unsigned 8/16-bit ldc_nv
+# sources (hardware loads zero-extend).
+#
+# On the 152 captured CoD2 fragment shaders: 140 shaders changed,
+# 968 instructions removed, 2242 static cycles removed, one shader drops
+# 32 -> 24 GPRs, no spills.  On lbench_sep tex8sep: 74 -> 73 instructions,
+# 6.99 -> 6.94 ms over three alternating rounds; tex8 and desctest unchanged.
+# Readback hashes unchanged; testing/zcull -c 20 4: 20/20 model_ok.
+#
+# All 0001-0068 patches apply with patch -Np1 --fuzz=0 onto mesa-26.3.2.
+--- a/src/nouveau/compiler/nak_nir.c
++++ b/src/nouveau/compiler/nak_nir.c
+@@ -2168,6 +2168,191 @@
+    }
+ }
+ 
++/* Match an unsigned 8/16-bit extract from a 32-bit ldc_nv result:
++ *
++ *   extract_u8(ldc_nv, byte)
++ *   extract_u16(ldc_nv, half)
++ *   extract_u16(u2u32(unpack_32_2x16(ushr(ldc_nv, shift)).x), 0)
++ *
++ * NAK's OpShr.w wraps the shift count modulo 32, so the effective bit offset is
++ * computed the same way.  When the result lands on a byte boundary, the whole
++ * chain can be replaced by a single 8/16-bit constant load, matching the
++ * ld.u8/ld.u16 the proprietary compiler emits.
++ */
++static nir_intrinsic_instr *
++match_ldc_extract(nir_def *def, unsigned *byte_offset, unsigned *bit_size)
++{
++   if (def == NULL || !nir_def_is_alu(def))
++      return NULL;
++
++   nir_alu_instr *extract = nir_def_as_alu(def);
++   if ((extract->op != nir_op_extract_u8 &&
++        extract->op != nir_op_extract_u16) ||
++       !nir_src_is_const(extract->src[1].src))
++      return NULL;
++
++   const unsigned elem = nir_src_as_uint(extract->src[1].src);
++   nir_def *src = extract->src[0].src.ssa;
++   if (src == NULL)
++      return NULL;
++
++   if (extract->op == nir_op_extract_u8) {
++      if (elem >= 4 || !nir_def_is_intrinsic(src))
++         return NULL;
++
++      nir_intrinsic_instr *ldc = nir_def_as_intrinsic(src);
++      if (ldc->intrinsic != nir_intrinsic_ldc_nv ||
++          ldc->def.bit_size != 32 || ldc->def.num_components != 1)
++         return NULL;
++
++      if (!nir_src_is_const(ldc->src[1]) ||
++          nir_intrinsic_base(ldc) + elem > UINT16_MAX)
++         return NULL;
++
++      *byte_offset = elem;
++      *bit_size = 8;
++      return ldc;
++   }
++
++   if (elem > 1)
++      return NULL;
++
++   if (nir_def_is_intrinsic(src)) {
++      nir_intrinsic_instr *ldc = nir_def_as_intrinsic(src);
++      if (ldc->intrinsic != nir_intrinsic_ldc_nv ||
++          ldc->def.bit_size != 32 || ldc->def.num_components != 1)
++         return NULL;
++
++      const unsigned bit = elem * 16;
++      if (!nir_src_is_const(ldc->src[1]) ||
++          nir_intrinsic_base(ldc) + bit / 8 > UINT16_MAX)
++         return NULL;
++
++      *byte_offset = bit / 8;
++      *bit_size = 16;
++      return ldc;
++   }
++
++   if (elem != 0 || !nir_def_is_alu(src))
++      return NULL;
++
++   nir_alu_instr *alu = nir_def_as_alu(src);
++   unsigned half = 0;
++   if (alu->op == nir_op_u2u32) {
++      half = alu->src[0].swizzle[0];
++      if (half > 1)
++         return NULL;
++
++      src = alu->src[0].src.ssa;
++      if (src == NULL || !nir_def_is_alu(src))
++         return NULL;
++
++      alu = nir_def_as_alu(src);
++   }
++
++   if (alu->op == nir_op_unpack_32_2x16) {
++      src = alu->src[0].src.ssa;
++      if (src == NULL || !nir_def_is_alu(src))
++         return NULL;
++
++      alu = nir_def_as_alu(src);
++   }
++
++   if (alu->op != nir_op_ushr ||
++       !nir_src_is_const(alu->src[1].src))
++      return NULL;
++
++   const unsigned shift = nir_src_as_uint(alu->src[1].src) & 31;
++   const unsigned bit = (shift + half * 16) & 31;
++   if (bit != 0 && bit != 16)
++      return NULL;
++
++   nir_def *ldc_def = alu->src[0].src.ssa;
++   if (ldc_def == NULL || !nir_def_is_intrinsic(ldc_def))
++      return NULL;
++
++   nir_intrinsic_instr *ldc = nir_def_as_intrinsic(ldc_def);
++   if (ldc->intrinsic != nir_intrinsic_ldc_nv ||
++       ldc->def.bit_size != 32 || ldc->def.num_components != 1)
++      return NULL;
++
++   if (!nir_src_is_const(ldc->src[1]) ||
++       nir_intrinsic_base(ldc) + bit / 8 > UINT16_MAX)
++      return NULL;
++
++   *byte_offset = bit / 8;
++   *bit_size = 16;
++   return ldc;
++}
++
++struct ldc_extract_candidate {
++   nir_alu_instr *extract;
++   nir_intrinsic_instr *ldc;
++   unsigned byte_offset;
++   unsigned bit_size;
++};
++
++static bool
++nak_nir_opt_ldc_extract(nir_shader *shader)
++{
++   bool progress = false;
++
++   nir_foreach_function_impl(impl, shader) {
++      struct ldc_extract_candidate *cands = NULL;
++      size_t num_cands = 0, cap = 0;
++
++      nir_foreach_block(block, impl) {
++         nir_foreach_instr(instr, block) {
++            if (instr->type != nir_instr_type_alu)
++               continue;
++
++            nir_alu_instr *alu = nir_instr_as_alu(instr);
++            if (alu->op != nir_op_extract_u8 &&
++                alu->op != nir_op_extract_u16)
++               continue;
++
++            unsigned byte_offset, bit_size;
++            nir_intrinsic_instr *ldc =
++               match_ldc_extract(&alu->def, &byte_offset, &bit_size);
++            if (ldc == NULL)
++               continue;
++
++            if (num_cands == cap) {
++               cap = MAX2(cap * 2, 16);
++               cands = realloc(cands, cap * sizeof(*cands));
++            }
++            cands[num_cands++] = (struct ldc_extract_candidate) {
++               .extract = alu,
++               .ldc = ldc,
++               .byte_offset = byte_offset,
++               .bit_size = bit_size,
++            };
++         }
++      }
++
++      for (size_t i = 0; i < num_cands; i++) {
++         struct ldc_extract_candidate *cand = &cands[i];
++         nir_builder b = nir_builder_create(impl);
++         b.cursor = nir_before_instr(&cand->extract->instr);
++
++         nir_def *new_load = nir_ldc_nv(&b, 1, cand->bit_size,
++                                         cand->ldc->src[0].ssa,
++                                         cand->ldc->src[1].ssa,
++                                         .align_mul = cand->bit_size / 8,
++                                         .align_offset = 0,
++                                         .base = nir_intrinsic_base(cand->ldc) +
++                                                 cand->byte_offset);
++         nir_def *new_def = nir_u2u32(&b, new_load);
++         nir_def_rewrite_uses(&cand->extract->def, new_def);
++         progress = true;
++      }
++
++      free(cands);
++   }
++
++   return progress;
++}
++
+ void
+ nak_postprocess_nir(nir_shader *nir,
+                     const struct nak_compiler *nak,
+@@ -2423,6 +2608,9 @@
+ 
+    OPT(nir, nak_nir_remove_barriers);
+ 
++   if (OPT(nir, nak_nir_opt_ldc_extract))
++      OPT(nir, nir_opt_dce);
++
+    if (NAK_CAN_PRINTF)
+       OPT(nir, nak_nir_lower_printf, nak);
+ 
+--- a/src/nouveau/compiler/nak/from_nir.rs
++++ b/src/nouveau/compiler/nak/from_nir.rs
+@@ -797,6 +797,17 @@
+                     srcs_vec.push(Some(ssa[s].into()));
+                 }
+                 8 | 16 => {
++                    /* Hardware u8/u16 constant loads zero-extend to 32 bits. */
++                    let def = alu_src.src.as_def();
++                    if comps == 1 && def.num_components == 1 {
++                        if let Some(intrin) = def.parent_instr().as_intrinsic() {
++                            if intrin.intrinsic == nir_intrinsic_ldc_nv {
++                                srcs_vec.push(Some(ssa[0].into()));
++                                continue;
++                            }
++                        }
++                    }
++
+                     let num_bytes = usize::from(comps * (bit_size / 8));
+                     assert!(num_bytes <= 4);
+ 
+@@ -1589,8 +1600,17 @@
+                 let prmt_lo: [u8; 4] = prmt[0..4].try_into().unwrap();
+                 let prmt_hi: [u8; 4] = prmt[4..8].try_into().unwrap();
+ 
++                let src_def = alu.get_src(0).src.as_def();
+                 let src = srcs(0).to_ssa();
+-                if src_bits == 64 {
++                if alu.op == nir_op_u2u32 &&
++                   (src_bits == 8 || src_bits == 16) &&
++                   src_def.parent_instr().as_intrinsic().map_or(false, |intrin| {
++                      intrin.intrinsic == nir_intrinsic_ldc_nv
++                   }) {
++                    /* Hardware unsigned 8/16-bit constant loads already
++                     * zero-extend to 32 bits. */
++                    src[0].into()
++                } else if src_bits == 64 {
+                     if dst_bits == 64 {
+                         src
+                     } else {
