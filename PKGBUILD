@@ -128,6 +128,7 @@ source=(
   "0066-nouveau-nvk-promote-fragment-ubos-constant-bank.patch"
   "0067-nouveau-nvk-zbc-clear-palette.patch"
   "0068-nouveau-nak-fold-ldc-extracts.patch"
+  "0069-nouveau-nvk-prefer-copy-engine.patch"
 )
 
 # Rust crates required by Mesa NVK / NAK subprojects (Mesa 26.3.2)
@@ -241,6 +242,7 @@ sha256sums=('a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d'
             '8e1fbbe970c00d73893c0091ccfd86a72f3135092c9ecefa0388875a6ac71f75'
             '8fe8c8ac11857cbe577d6ed843eaa58b250220b5e2816aef9fa647b5d0f36d8b'
             '3c77a84fad614e7c476871a76f8219f68d71910ecc8aad5364122987528a2866'
+            '1dcc64991693fd349590e458b8020b6c3df6ce56b3cf7c1cb281253c34e0db81'
             '67914ab451f3bfd2e69e5e9d2ef3858484e7074d63f204fd166ec391b54de21d'
             'ed646292ffc8188ef8ea4d1e0e0150fb15a5c2e12ad9b8fc191ae7a8a7f3c4b9'
             '7f9f832470494906d1fca5329f8ab5791cc60beb230c74815dff541cbd2b5ca0'

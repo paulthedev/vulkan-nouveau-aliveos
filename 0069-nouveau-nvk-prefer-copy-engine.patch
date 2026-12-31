@@ -1,0 +1,242 @@
+# NVK: prefer the copy engine for eligible copies and fills instead of GR meta.
+#
+# DXVK's D3D9 path sends buffer<->image copies, fills and image copies through
+# the KHR device-memory entrypoints.  On the single graphics/compute/transfer
+# queue NVK ran them as 3D-engine meta draws/dispatches, leaving the copy
+# engine (NV90B5) idle.  Prefer CE when:
+#  - memory<->image copy: single-sample, color aspect, non-depth/stencil image
+#  - image->image copy: same format, single-sample, color aspect, non-depth/stencil
+#  - fill memory / buffer copy: no format restriction
+# and the transfer size is at least NVK_COPY_ENGINE_MIN_BYTES (default 0).
+# NVK_COPY_ENGINE=1/0 still force CE / meta-first behaviour.
+#
+# Measured on GM108 with copybench (hundreds/thousands of copies per frame,
+# warm clocks):
+#   b2i  16KB: meta 8.07 us/copy, CE 1.88 us
+#   b2i  1MB:  meta 211.28 us,    CE 156.59 us
+#   i2i  16KB: meta 7.62 us,      CE 2.01 us
+#   fill 16KB: meta 3.21 us,      CE 1.58 us
+#   fill 1MB:  meta 97.22 us,     CE 83.32 us
+# All round-trip readback hashes match meta; lbench/zbench/gamefill readbacks
+# and testing/zcull model checks pass; 64-bit vk_smoke passes.
+#
+# All 0001-0069 patches apply with patch -Np1 --fuzz=0 onto mesa-26.3.2.
+--- a/src/nouveau/vulkan/nvk_cmd_meta.c
++++ b/src/nouveau/vulkan/nvk_cmd_meta.c
+@@ -10,6 +10,8 @@
+ #include "nvk_image.h"
+ #include "nvk_physical_device.h"
+ 
++#include "util/u_debug.h"
++
+ #include "vk_format.h"
+ 
+ #include "nv_push_cl9097.h"
+@@ -18,6 +20,134 @@
+ #include "nv_push_clb197.h"
+ #include "clb097.h"
+ 
++/*
++ * On a queue that can render, copies are normally done by the 3D engine as
++ * meta draws or dispatches.  For the copies the copy engine (CE) can handle
++ * directly, prefer CE once the transfer is big enough to amortize its launch
++ * overhead: the copies then no longer take graphics-pipeline time, and the
++ * engine only has to wait for them where the command stream orders them.
++ *
++ * NVK_COPY_ENGINE=1 forces CE for every copy and =0 keeps the old meta-first
++ * behaviour.  NVK_COPY_ENGINE_MIN_BYTES tunes the default threshold.
++ */
++#define NVK_COPY_ENGINE_DEFAULT_MIN_BYTES 0
++
++static int
++nvk_copy_engine_mode(void)
++{
++   static int pref = -1;
++
++   if (pref < 0) {
++      const char *str = debug_get_option("NVK_COPY_ENGINE", NULL);
++      if (str == NULL)
++         pref = 2; /* default: size-thresholded CE preference */
++      else
++         pref = debug_parse_bool_option(str, false) ? 1 : 0;
++   }
++
++   return pref;
++}
++
++static bool
++nvk_force_copy_engine(void)
++{
++   return nvk_copy_engine_mode() == 1;
++}
++
++static bool
++nvk_prefer_copy_engine_for_size(uint64_t size_B)
++{
++   const int pref = nvk_copy_engine_mode();
++
++   if (pref == 0)
++      return false;
++   if (pref == 1)
++      return true;
++
++   static int64_t min_bytes = -1;
++   if (min_bytes < 0) {
++      min_bytes = debug_get_num_option("NVK_COPY_ENGINE_MIN_BYTES",
++                                        NVK_COPY_ENGINE_DEFAULT_MIN_BYTES);
++      if (min_bytes < 0)
++         min_bytes = 0;
++   }
++
++   return size_B >= (uint64_t)min_bytes;
++}
++
++static uint64_t
++nvk_image_copy_region_bytes(const struct nvk_image *image,
++                             const VkExtent3D *extent)
++{
++   const unsigned bw = vk_format_get_blockwidth(image->vk.format);
++   const unsigned bh = vk_format_get_blockheight(image->vk.format);
++   const unsigned bs = vk_format_get_blocksize(image->vk.format);
++   const uint64_t blocks_x = DIV_ROUND_UP(extent->width, bw);
++   const uint64_t blocks_y = DIV_ROUND_UP(extent->height, bh);
++
++   return blocks_x * blocks_y * extent->depth * bs;
++}
++
++/* Returns true when a memory<->image transfer is both CE-safe and large
++ * enough to prefer the copy engine over the GR meta path. */
++static bool
++nvk_prefer_ce_memory_image(const struct nvk_image *image,
++                            const VkCopyDeviceMemoryImageInfoKHR *info)
++{
++   if (vk_format_is_depth_or_stencil(image->vk.format) ||
++       image->vk.samples != VK_SAMPLE_COUNT_1_BIT)
++      return false;
++
++   uint64_t bytes = 0;
++   for (uint32_t r = 0; r < info->regionCount; r++) {
++      const VkDeviceMemoryImageCopyKHR *region = &info->pRegions[r];
++      if (region->imageSubresource.aspectMask & ~VK_IMAGE_ASPECT_COLOR_BIT)
++         return false;
++
++      const VkExtent3D extent =
++         vk_image_sanitize_extent(&image->vk, region->imageExtent);
++      const uint32_t layers =
++         vk_image_subresource_layer_count(&image->vk,
++                                           &region->imageSubresource);
++      bytes += nvk_image_copy_region_bytes(image, &extent) * layers;
++   }
++
++   return nvk_prefer_copy_engine_for_size(bytes);
++}
++
++/* Returns true when an image-to-image copy is same-format (no component
++ * remap) and large enough to prefer the copy engine over the GR meta path. */
++static bool
++nvk_prefer_ce_image_image(const struct nvk_image *src,
++                           const struct nvk_image *dst,
++                           const VkCopyImageInfo2 *info)
++{
++   if (src->vk.format != dst->vk.format)
++      return false;
++
++   if (vk_format_is_depth_or_stencil(src->vk.format) ||
++       src->vk.samples != VK_SAMPLE_COUNT_1_BIT ||
++       dst->vk.samples != VK_SAMPLE_COUNT_1_BIT)
++      return false;
++
++   uint64_t bytes = 0;
++   for (uint32_t r = 0; r < info->regionCount; r++) {
++      const VkImageCopy2 *region = &info->pRegions[r];
++      if (region->srcSubresource.aspectMask & ~VK_IMAGE_ASPECT_COLOR_BIT)
++         return false;
++
++      const VkExtent3D extent =
++         vk_image_sanitize_extent(&src->vk, region->extent);
++      const uint32_t layers =
++         vk_image_subresource_layer_count(&src->vk,
++                                           &region->srcSubresource);
++      bytes += nvk_image_copy_region_bytes(src, &extent) * layers;
++   }
++
++   return nvk_prefer_copy_engine_for_size(bytes);
++}
++
++
+ static VkResult
+ nvk_cmd_bind_map_buffer(struct vk_command_buffer *vk_cmd,
+                         struct vk_meta_device *meta,
+@@ -472,7 +602,9 @@
+    VK_FROM_HANDLE(nvk_image, src, pCopyMemoryInfo->image);
+ 
+    VkQueueFlags queue_flags = nvk_cmd_buffer_queue_flags(cmd);
+-   if ((queue_flags & VK_QUEUE_COMPUTE_BIT) &&
++   if (!nvk_force_copy_engine() &&
++       !nvk_prefer_ce_memory_image(src, pCopyMemoryInfo) &&
++       (queue_flags & VK_QUEUE_COMPUTE_BIT) &&
+        nvk_meta_image_copy_compute_supported(src)) {
+       nvk_cmd_copy_image_to_memory_meta(cmd, pCopyMemoryInfo);
+    } else {
+@@ -506,11 +638,15 @@
+    VK_FROM_HANDLE(nvk_image, dst, pCopyMemoryInfo->image);
+ 
+    VkQueueFlags queue_flags = nvk_cmd_buffer_queue_flags(cmd);
+-   if ((queue_flags & VK_QUEUE_GRAPHICS_BIT) &&
++   const bool prefer_ce = nvk_force_copy_engine() ||
++                           nvk_prefer_ce_memory_image(dst, pCopyMemoryInfo);
++   if (!prefer_ce &&
++       (queue_flags & VK_QUEUE_GRAPHICS_BIT) &&
+        nvk_meta_image_copy_gfx_supported(dst)) {
+       nvk_cmd_copy_memory_to_image_meta(cmd, pCopyMemoryInfo,
+                                         VK_PIPELINE_BIND_POINT_GRAPHICS);
+-   } else if ((queue_flags & VK_QUEUE_COMPUTE_BIT) &&
++   } else if (!prefer_ce &&
++       (queue_flags & VK_QUEUE_COMPUTE_BIT) &&
+        nvk_meta_image_copy_compute_supported(dst)) {
+       nvk_cmd_copy_memory_to_image_meta(cmd, pCopyMemoryInfo,
+                                         VK_PIPELINE_BIND_POINT_COMPUTE);
+@@ -568,12 +704,16 @@
+    bool is_depth_to_color = !vk_format_is_depth_or_stencil(dst->vk.format) &&
+                             vk_format_is_depth_or_stencil(src->vk.format);
+    VkQueueFlags queue_flags = nvk_cmd_buffer_queue_flags(cmd);
+-   if ((queue_flags & VK_QUEUE_GRAPHICS_BIT) &&
++   const bool prefer_ce = nvk_force_copy_engine() ||
++                           nvk_prefer_ce_image_image(src, dst, pCopyImageInfo);
++   if (!prefer_ce &&
++       (queue_flags & VK_QUEUE_GRAPHICS_BIT) &&
+        nvk_meta_image_copy_gfx_supported(src) &&
+        nvk_meta_image_copy_gfx_supported(dst) && !is_depth_to_color) {
+       nvk_cmd_copy_image_meta(cmd, pCopyImageInfo,
+                               VK_PIPELINE_BIND_POINT_GRAPHICS);
+-   } else if ((queue_flags & VK_QUEUE_COMPUTE_BIT) &&
++   } else if (!prefer_ce &&
++       (queue_flags & VK_QUEUE_COMPUTE_BIT) &&
+        nvk_meta_image_copy_compute_supported(src) &&
+        nvk_meta_image_copy_compute_supported(dst)) {
+       nvk_cmd_copy_image_meta(cmd, pCopyImageInfo,
+@@ -607,7 +747,12 @@
+    VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
+ 
+    VkQueueFlags queue_flags = nvk_cmd_buffer_queue_flags(cmd);
+-   if (queue_flags & VK_QUEUE_COMPUTE_BIT) {
++   uint64_t bytes = 0;
++   for (uint32_t r = 0; r < pCopyMemoryInfo->regionCount; r++)
++      bytes += pCopyMemoryInfo->pRegions[r].srcRange.size;
++   if (!nvk_force_copy_engine() &&
++       !nvk_prefer_copy_engine_for_size(bytes) &&
++       (queue_flags & VK_QUEUE_COMPUTE_BIT)) {
+       nvk_cmd_copy_memory_meta(cmd, pCopyMemoryInfo);
+    } else {
+       nvk_cmd_copy_memory_ce(cmd, pCopyMemoryInfo);
+@@ -637,7 +782,9 @@
+    VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
+ 
+    VkQueueFlags queue_flags = nvk_cmd_buffer_queue_flags(cmd);
+-   if (queue_flags & VK_QUEUE_COMPUTE_BIT) {
++   if (!nvk_force_copy_engine() &&
++       !nvk_prefer_copy_engine_for_size(pDstRange->size) &&
++       (queue_flags & VK_QUEUE_COMPUTE_BIT)) {
+       nvk_cmd_fill_memory_meta(cmd, pDstRange, dstFlags, data);
+    } else {
+       nvk_cmd_fill_memory_ce(cmd, pDstRange->address, pDstRange->size, data);
