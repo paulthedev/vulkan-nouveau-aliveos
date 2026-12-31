@@ -1,13 +1,17 @@
-# NVK: prefer the copy engine for eligible copies and fills instead of GR meta.
+# NVK: prefer the copy engine for eligible copies, fills and buffer updates.
 #
 # DXVK's D3D9 path sends buffer<->image copies, buffer copies, fills and image
 # copies through the KHR device-memory entrypoints.  On the single
 # graphics/compute/transfer queue NVK ran them as 3D-engine meta
-# draws/dispatches, leaving the copy engine (NV90B5) idle.  Prefer CE when:
-#  - memory<->image copy: single-sample, color aspect, non-depth/stencil image
-#  - image->image copy: same format, single-sample, color aspect, non-depth/stencil
-#  - fill memory / buffer->buffer copy: no format restriction
-# Depth/stencil and multisampled images keep the meta/fallback path.
+# draws/dispatches (or inline-to-memory for updates), leaving the copy engine
+# (NV90B5) idle.  Prefer CE when:
+#  - memory<->image copy: single-sample, aspect supported by the image format
+#    (color, depth, stencil)
+#  - image->image copy: single-sample, compatible block size and block
+#    dimensions; depth/stencil formats must match exactly
+#  - fill memory, buffer->buffer copy, update memory: CE (update keeps M2MF on
+#    Fermi)
+# Multisampled images keep the meta/fallback path.
 #
 # Measured on GM108 with copybench (warm clocks):
 #   b2i  1MB:  meta 217.82 us/copy, CE 157.15 us (1.39x)
@@ -15,16 +19,18 @@
 #   i2i  1MB:  meta 171.93 us,     CE 151.80 us (1.13x)
 #   fill 1MB:  meta 88.18 us,      CE 82.07 us  (1.07x)
 #   m2m  16KB: meta 6.54 us,       CE 1.88 us   (3.48x)
+#   upd  1KB:  I2M  2.20 us,       CE 1.27 us   (1.73x)
 #   4-byte b2i: CE 1.15 us/copy
 # gpu_busy_detail during 1MiB b2i: CE default -> gr avg 0.0%, ce avg 59.8%;
 # forced meta -> gr avg 63.7%, ce avg 0.7%.
-# All round-trip readback hashes match meta; lbench/zbench/gamefill readbacks
-# and testing/zcull model checks pass; 64-bit vk_smoke passes.
+# All round-trip readback hashes match meta; lbench/zbench/gamefill readbacks,
+# 32-bit and 64-bit vk_smoke, and testing/zcull -c 100 4 (100/100 model_ok)
+# pass.
 #
 # All 0001-0069 patches apply with patch -Np1 --fuzz=0 onto mesa-26.3.2.
 --- a/src/nouveau/vulkan/nvk_cmd_meta.c
 +++ b/src/nouveau/vulkan/nvk_cmd_meta.c
-@@ -18,6 +18,56 @@
+@@ -18,6 +18,84 @@
  #include "nv_push_clb197.h"
  #include "clb097.h"
  
@@ -35,21 +41,36 @@
 + * CE is faster than the GR meta path at every measured size (down to a
 + * single texel).
 + *
-+ * Depth/stencil and multisampled images keep the meta/fallback path.  Image
-+ * copies only use CE when the formats match so no component remap is needed.
++ * Multisampled images keep the meta/fallback path.  Image copies use CE when
++ * the formats are compatible for copying (same block size and block
++ * dimensions; depth/stencil formats must also match exactly).
 + */
++
++static bool
++nvk_ce_image_aspects_supported(const struct nvk_image *image,
++                                VkImageAspectFlags aspects)
++{
++   VkImageAspectFlags allowed = 0;
++   if (vk_format_has_depth(image->vk.format))
++      allowed |= VK_IMAGE_ASPECT_DEPTH_BIT;
++   if (vk_format_has_stencil(image->vk.format))
++      allowed |= VK_IMAGE_ASPECT_STENCIL_BIT;
++   if (allowed == 0)
++      allowed = VK_IMAGE_ASPECT_COLOR_BIT;
++
++   return aspects != 0 && (aspects & ~allowed) == 0;
++}
 +
 +static bool
 +nvk_ce_copy_memory_image(const struct nvk_image *image,
 +                          const VkCopyDeviceMemoryImageInfoKHR *info)
 +{
-+   if (vk_format_is_depth_or_stencil(image->vk.format) ||
-+       image->vk.samples != VK_SAMPLE_COUNT_1_BIT)
++   if (image->vk.samples != VK_SAMPLE_COUNT_1_BIT)
 +      return false;
 +
 +   for (uint32_t r = 0; r < info->regionCount; r++) {
-+      if (info->pRegions[r].imageSubresource.aspectMask &
-+          ~VK_IMAGE_ASPECT_COLOR_BIT)
++      if (!nvk_ce_image_aspects_supported(image,
++             info->pRegions[r].imageSubresource.aspectMask))
 +         return false;
 +   }
 +
@@ -61,17 +82,30 @@
 +                         const struct nvk_image *dst,
 +                         const VkCopyImageInfo2 *info)
 +{
-+   if (src->vk.format != dst->vk.format)
-+      return false;
-+
-+   if (vk_format_is_depth_or_stencil(src->vk.format) ||
-+       src->vk.samples != VK_SAMPLE_COUNT_1_BIT ||
++   if (src->vk.samples != VK_SAMPLE_COUNT_1_BIT ||
 +       dst->vk.samples != VK_SAMPLE_COUNT_1_BIT)
 +      return false;
 +
++   if (vk_format_get_blocksize(src->vk.format) !=
++       vk_format_get_blocksize(dst->vk.format) ||
++       vk_format_get_blockwidth(src->vk.format) !=
++       vk_format_get_blockwidth(dst->vk.format) ||
++       vk_format_get_blockheight(src->vk.format) !=
++       vk_format_get_blockheight(dst->vk.format))
++      return false;
++
++   const bool src_ds = vk_format_is_depth_or_stencil(src->vk.format);
++   const bool dst_ds = vk_format_is_depth_or_stencil(dst->vk.format);
++   if (src_ds != dst_ds)
++      return false;
++   if (src_ds && src->vk.format != dst->vk.format)
++      return false;
++
 +   for (uint32_t r = 0; r < info->regionCount; r++) {
-+      if (info->pRegions[r].srcSubresource.aspectMask &
-+          ~VK_IMAGE_ASPECT_COLOR_BIT)
++      if (!nvk_ce_image_aspects_supported(src,
++             info->pRegions[r].srcSubresource.aspectMask) ||
++          !nvk_ce_image_aspects_supported(dst,
++             info->pRegions[r].dstSubresource.aspectMask))
 +         return false;
 +   }
 +
@@ -81,7 +115,7 @@
  static VkResult
  nvk_cmd_bind_map_buffer(struct vk_command_buffer *vk_cmd,
                          struct vk_meta_device *meta,
-@@ -472,7 +522,8 @@
+@@ -472,7 +550,8 @@
     VK_FROM_HANDLE(nvk_image, src, pCopyMemoryInfo->image);
  
     VkQueueFlags queue_flags = nvk_cmd_buffer_queue_flags(cmd);
@@ -91,7 +125,7 @@
         nvk_meta_image_copy_compute_supported(src)) {
        nvk_cmd_copy_image_to_memory_meta(cmd, pCopyMemoryInfo);
     } else {
-@@ -506,11 +557,14 @@
+@@ -506,11 +585,14 @@
     VK_FROM_HANDLE(nvk_image, dst, pCopyMemoryInfo->image);
  
     VkQueueFlags queue_flags = nvk_cmd_buffer_queue_flags(cmd);
@@ -108,7 +142,7 @@
         nvk_meta_image_copy_compute_supported(dst)) {
        nvk_cmd_copy_memory_to_image_meta(cmd, pCopyMemoryInfo,
                                          VK_PIPELINE_BIND_POINT_COMPUTE);
-@@ -568,12 +622,15 @@
+@@ -568,12 +650,15 @@
     bool is_depth_to_color = !vk_format_is_depth_or_stencil(dst->vk.format) &&
                              vk_format_is_depth_or_stencil(src->vk.format);
     VkQueueFlags queue_flags = nvk_cmd_buffer_queue_flags(cmd);
@@ -126,7 +160,7 @@
         nvk_meta_image_copy_compute_supported(src) &&
         nvk_meta_image_copy_compute_supported(dst)) {
        nvk_cmd_copy_image_meta(cmd, pCopyImageInfo,
-@@ -588,44 +645,13 @@
+@@ -588,44 +673,13 @@
     }
  }
  
@@ -172,7 +206,7 @@
  }
  
  VKAPI_ATTR void VKAPI_CALL
-@@ -636,10 +662,6 @@
+@@ -636,10 +690,6 @@
  {
     VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
  
@@ -184,4 +218,90 @@
 -   }
 +   (void)dstFlags;
 +   nvk_cmd_fill_memory_ce(cmd, pDstRange->address, pDstRange->size, data);
+ }
+--- a/src/nouveau/vulkan/nvk_cmd_copy.c
++++ b/src/nouveau/vulkan/nvk_cmd_copy.c
+@@ -1256,60 +1256,27 @@
+       return;
+    }
+ 
+-   uint8_t subc = nvk_cmd_buffer_last_subchannel(cmd);
+-
+-   /* From the Vulkan 1.4.354 spec:
+-    *
+-    *    VUID-vkCmdUpdateBuffer-dataSize-00038
+-    *    "dataSize must be a multiple of 4"
+-    */
+-   const uint32_t dw_count = dataSize / 4;
+-
+-   /* Do not use I2M if the copy is too big (2012 bytes is our limit) */
+-   const uint32_t i2m_push_dw_count = dw_count + 9;
+-   if (i2m_push_dw_count > NVK_CMD_BUFFER_MAX_PUSH)
+-      subc = SUBC_NV90B5;
+-
+-   /* I2M transfers are affected by conditional rendering but CmdUpdateBuffer shouldn't */
+-   if (subc == SUBC_NV9097 || subc == SUBC_NV90C0) {
+-      struct nv_push *p = nvk_cmd_buffer_push(cmd, i2m_push_dw_count);
+-      __push_immd(p, subc, NVA040_SET_RENDER_ENABLE_OVERRIDE,
+-                  NVA040_SET_RENDER_ENABLE_OVERRIDE_MODE_ALWAYS_RENDER);
+-      __push_mthd(p, subc, NVA040_LINE_LENGTH_IN);
+-      P_NVA040_LINE_LENGTH_IN(p, dataSize);
+-      P_NVA040_LINE_COUNT(p, 1);
+-      P_NVA040_OFFSET_OUT_UPPER(p, dst_addr >> 32);
+-      P_NVA040_OFFSET_OUT(p, dst_addr);
+-      __push_1inc(p, subc, NVA040_LAUNCH_DMA);
+-      P_NVA040_LAUNCH_DMA(p, {
+-         .dst_memory_layout = DST_MEMORY_LAYOUT_PITCH,
+-         .completion_type = COMPLETION_TYPE_FLUSH_ONLY,
+-      });
+-      P_INLINE_ARRAY(p, pData, dw_count);
+-      __push_immd(p, subc, NVA040_SET_RENDER_ENABLE_OVERRIDE,
+-                  NVA040_SET_RENDER_ENABLE_OVERRIDE_MODE_USE_RENDER_ENABLE);
+-   } else {
+-      uint64_t data_addr;
+-      nvk_cmd_buffer_upload_data(cmd, pData, dataSize, 64, &data_addr);
+-
+-      struct nv_push *p = nvk_cmd_buffer_push(cmd, 10);
+-
+-      P_MTHD(p, NV90B5, OFFSET_IN_UPPER);
+-      P_NV90B5_OFFSET_IN_UPPER(p, data_addr >> 32);
+-      P_NV90B5_OFFSET_IN_LOWER(p, data_addr & 0xffffffff);
+-      P_NV90B5_OFFSET_OUT_UPPER(p, dst_addr >> 32);
+-      P_NV90B5_OFFSET_OUT_LOWER(p, dst_addr & 0xffffffff);
+-
+-      P_MTHD(p, NV90B5, LINE_LENGTH_IN);
+-      P_NV90B5_LINE_LENGTH_IN(p, dataSize);
+-      P_NV90B5_LINE_COUNT(p, 1);
+-
+-      P_IMMD(p, NV90B5, LAUNCH_DMA, {
+-         .data_transfer_type = DATA_TRANSFER_TYPE_PIPELINED,
+-         .multi_line_enable = MULTI_LINE_ENABLE_TRUE,
+-         .flush_enable = FLUSH_ENABLE_TRUE,
+-         .src_memory_layout = SRC_MEMORY_LAYOUT_PITCH,
+-         .dst_memory_layout = DST_MEMORY_LAYOUT_PITCH,
+-      });
+-   }
++   (void)dstFlags;
++   uint64_t data_addr;
++   nvk_cmd_buffer_upload_data(cmd, pData, dataSize, 64, &data_addr);
++
++   struct nv_push *p = nvk_cmd_buffer_push(cmd, 10);
++
++   P_MTHD(p, NV90B5, OFFSET_IN_UPPER);
++   P_NV90B5_OFFSET_IN_UPPER(p, data_addr >> 32);
++   P_NV90B5_OFFSET_IN_LOWER(p, data_addr & 0xffffffff);
++   P_NV90B5_OFFSET_OUT_UPPER(p, dst_addr >> 32);
++   P_NV90B5_OFFSET_OUT_LOWER(p, dst_addr & 0xffffffff);
++
++   P_MTHD(p, NV90B5, LINE_LENGTH_IN);
++   P_NV90B5_LINE_LENGTH_IN(p, dataSize);
++   P_NV90B5_LINE_COUNT(p, 1);
++
++   P_IMMD(p, NV90B5, LAUNCH_DMA, {
++      .data_transfer_type = DATA_TRANSFER_TYPE_PIPELINED,
++      .multi_line_enable = MULTI_LINE_ENABLE_TRUE,
++      .flush_enable = FLUSH_ENABLE_TRUE,
++      .src_memory_layout = SRC_MEMORY_LAYOUT_PITCH,
++      .dst_memory_layout = DST_MEMORY_LAYOUT_PITCH,
++   });
  }
