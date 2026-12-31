@@ -1,0 +1,67 @@
+# nak: keep the producer's instruction order when register pressure is low.
+#
+# The pre-RA list scheduler schedules backwards and, once the live register
+# count passes its threshold, picks instructions by how much they shrink the
+# live set instead of by dependence height.  For a shader that is nowhere
+# near the register limit that trades instruction-level parallelism for
+# registers it does not need: independent dependence chains are emitted one
+# after the other instead of being interleaved, and on Maxwell, where a
+# dependent ALU result takes six cycles, every instruction of such a chain
+# stalls.
+#
+# Record the peak register pressure of the original order (the pass already
+# computes it) and leave the order untouched when no block exceeds 40 GPRs.
+# Above that the scheduler runs as before.
+#
+# Replaying the 155 fragment shaders CoD2 compiles with nak-replay: NAK's
+# static cycle count for them drops 294894 -> 265323 (-10.0%), with no
+# spills and the same peak register count (56 GPRs).  Synthetic checks on
+# GM108 with identical readback hashes: 500-FFMA chain shader 999 -> 965 FPS
+# (within run-to-run noise), vk-dense 357 -> 375 FPS, 24-light discard
+# shader 263 -> 279 FPS.
+--- a/src/nouveau/compiler/nak/opt_instr_sched_prepass.rs
++++ b/src/nouveau/compiler/nak/opt_instr_sched_prepass.rs
+@@ -22,6 +22,17 @@
+ /// scheduling for register pressure
+ const TARGET_FREE: i32 = 4;
+ 
++/// Keep the instruction order the producer gave us as long as its peak
++/// register pressure stays below this many GPRs.  The list scheduler below
++/// schedules backwards and, once register pressure passes its threshold,
++/// picks instructions by how much they reduce the live set rather than by
++/// dependence height.  For shaders that are nowhere near spilling that
++/// trades instruction-level parallelism for registers they do not need: on
++/// Maxwell, where dependent ALU results take six cycles, replaying the CoD2
++/// shader set with the scheduler disabled lowers NAK's static cycle count
++/// for the fragment shaders by 12% at the same peak register count.
++const KEEP_ORDER_MAX_GPRS: i32 = 40;
++
+ /// Typically using an extra register is free... until you hit a threshold where
+ /// one more register causes occupancy to plummet. This function figures out how
+ /// many GPRs you can use without costing occupancy, assuming you always need at
+@@ -985,8 +996,16 @@
+         );
+         schedule_types.reverse();
+ 
++        // If the original order never gets close to the register limit, the
++        // only thing the scheduler could buy us is fewer registers, which
++        // does not change occupancy, at the cost of instruction-level
++        // parallelism.  Keep the original order in that case.
++        let keep_original_order = schedule_units
++            .iter()
++            .all(|u| u.peak_gpr_count <= KEEP_ORDER_MAX_GPRS);
++
+         for u in schedule_units.iter_mut() {
+-            if u.instrs.is_empty() {
++            if u.instrs.is_empty() || keep_original_order {
+                 continue;
+             }
+             loop {
+@@ -1024,6 +1043,7 @@
+             // If the global register limit has increased, then we can schedule
+             // again with the new parameters
+             if !u.instrs.is_empty()
++                && !keep_original_order
+                 && u.last_tried_schedule_type != Some(schedule_type)
+             {
+                 let thresholds = schedule_type.thresholds(max_regs, &u);
