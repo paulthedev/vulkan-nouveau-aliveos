@@ -1,12 +1,12 @@
 # NVK: prefer the copy engine for eligible copies and fills instead of GR meta.
 #
-# DXVK's D3D9 path sends buffer<->image copies, fills and image copies through
-# the KHR device-memory entrypoints.  On the single graphics/compute/transfer
-# queue NVK ran them as 3D-engine meta draws/dispatches, leaving the copy
-# engine (NV90B5) idle.  Prefer CE when:
+# DXVK's D3D9 path sends buffer<->image copies, buffer copies, fills and image
+# copies through the KHR device-memory entrypoints.  On the single
+# graphics/compute/transfer queue NVK ran them as 3D-engine meta
+# draws/dispatches, leaving the copy engine (NV90B5) idle.  Prefer CE when:
 #  - memory<->image copy: single-sample, color aspect, non-depth/stencil image
 #  - image->image copy: same format, single-sample, color aspect, non-depth/stencil
-#  - fill memory: no format restriction
+#  - fill memory / buffer->buffer copy: no format restriction
 # Depth/stencil and multisampled images keep the meta/fallback path.
 #
 # Measured on GM108 with copybench (warm clocks):
@@ -14,7 +14,8 @@
 #   i2b  1MB:  meta 196.04 us,     CE 150.13 us (1.31x)
 #   i2i  1MB:  meta 171.93 us,     CE 151.80 us (1.13x)
 #   fill 1MB:  meta 88.18 us,      CE 82.07 us  (1.07x)
-#   4-byte b2i: CE 1.36 us/copy
+#   m2m  16KB: meta 6.54 us,       CE 1.88 us   (3.48x)
+#   4-byte b2i: CE 1.15 us/copy
 # gpu_busy_detail during 1MiB b2i: CE default -> gr avg 0.0%, ce avg 59.8%;
 # forced meta -> gr avg 63.7%, ce avg 0.7%.
 # All round-trip readback hashes match meta; lbench/zbench/gamefill readbacks
@@ -125,10 +126,36 @@
         nvk_meta_image_copy_compute_supported(src) &&
         nvk_meta_image_copy_compute_supported(dst)) {
        nvk_cmd_copy_image_meta(cmd, pCopyImageInfo,
-@@ -614,19 +671,6 @@
+@@ -588,44 +645,13 @@
     }
  }
  
+-static void
+-nvk_cmd_copy_memory_meta(struct nvk_cmd_buffer *cmd,
+-                         const VkCopyDeviceMemoryInfoKHR *pCopyMemoryInfo)
+-{
+-   struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
+-
+-   struct nvk_meta_save_compute save;
+-   nvk_meta_begin_compute(cmd, &save);
+-   vk_meta_copy_memory(&cmd->vk, &dev->meta, pCopyMemoryInfo);
+-   nvk_meta_end_compute(cmd, &save);
+-}
+-
+ VKAPI_ATTR void VKAPI_CALL
+ nvk_CmdCopyMemoryKHR(VkCommandBuffer commandBuffer,
+                      const VkCopyDeviceMemoryInfoKHR *pCopyMemoryInfo)
+ {
+    VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
+ 
+-   VkQueueFlags queue_flags = nvk_cmd_buffer_queue_flags(cmd);
+-   if (queue_flags & VK_QUEUE_COMPUTE_BIT) {
+-      nvk_cmd_copy_memory_meta(cmd, pCopyMemoryInfo);
+-   } else {
+-      nvk_cmd_copy_memory_ce(cmd, pCopyMemoryInfo);
+-   }
+-}
+-
 -static void
 -nvk_cmd_fill_memory_meta(struct nvk_cmd_buffer *cmd,
 -                         const VkDeviceAddressRangeKHR* pDstRange,
@@ -141,11 +168,11 @@
 -   nvk_meta_begin_compute(cmd, &save);
 -   vk_meta_fill_memory(&cmd->vk, &dev->meta, pDstRange, dstFlags, data);
 -   nvk_meta_end_compute(cmd, &save);
--}
++   nvk_cmd_copy_memory_ce(cmd, pCopyMemoryInfo);
+ }
  
  VKAPI_ATTR void VKAPI_CALL
- nvk_CmdFillMemoryKHR(VkCommandBuffer commandBuffer,
-@@ -636,10 +680,6 @@
+@@ -636,10 +662,6 @@
  {
     VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
  
