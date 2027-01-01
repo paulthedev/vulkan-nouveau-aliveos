@@ -132,6 +132,7 @@ source=(
   "0070-nouveau-nak-keep-order-low-pressure.patch"
   "0071-nouveau-nvk-promote-3-load-fragment-ubos.patch"
   "0072-nouveau-nvk-clear-push-descriptor-dirty.patch"
+  "0073-nouveau-nvk-disjoint-texture-sampler-handles.patch"
 )
 
 # Rust crates required by Mesa NVK / NAK subprojects (Mesa 26.3.2)
@@ -249,6 +250,7 @@ sha256sums=('a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d'
             '9611f7782ecee8938b7613e1786d6d9943e2c92c167ff6179a61c45958d7fb36'
             '7825bb184940e7c6a4ccd9927ae61443ec274b8fb96f95e05a69af9b2e96ba9b'
             'acacd07463129aab126d6579845151cf089b87a993ff6963bdc95e5c19b2145f'
+            '28978866170d258fc56ca13f27fbd6dbf67315bbb6df93851d6188a32bf5de44'
             '67914ab451f3bfd2e69e5e9d2ef3858484e7074d63f204fd166ec391b54de21d'
             'ed646292ffc8188ef8ea4d1e0e0150fb15a5c2e12ad9b8fc191ae7a8a7f3c4b9'
             '7f9f832470494906d1fca5329f8ab5791cc60beb230c74815dff541cbd2b5ca0'

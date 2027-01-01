@@ -1,0 +1,83 @@
+# NVK: skip texture/sampler handle masks for disjoint descriptor types.
+#
+# When a shader uses a separate SAMPLED_IMAGE descriptor and a separate SAMPLER
+# descriptor, nvk_sampled_image_descriptor is zero-initialized and each writer
+# only fills its own field: image_index (bits 19:0) for SAMPLED_IMAGE and
+# sampler_index (bits 31:20) for SAMPLER.  The combined hardware handle is
+# therefore just texture_desc | sampler_desc; the two mask instructions per
+# texture fetch are redundant.  Keep the masks for combined, mutable and any
+# other descriptor types.
+#
+# Measured on GM108 with lbench_fmt (6 texture fetches, 4 passes, 1600x900,
+# 60 frames, warmed, baseline vs patched):
+# - RGBA8 1024: 9.894-9.953 ms -> 9.884-9.897 ms
+# - BC1   1024: 4.186-4.228 ms -> 4.071-4.112 ms (-2.3 to -2.5%)
+# - BC3   1024: 4.370-4.389 ms -> 4.279-4.299 ms (-2.1 to -2.2%)
+# - tex8 (combined image sampler): unchanged
+# - pixel0 readbacks identical for RGBA8, BC1 and BC3; 32/64-bit vk_smoke pass.
+#
+# All 0001-0073 patches apply with patch -Np1 --fuzz=0.
+--- a/src/nouveau/vulkan/nvk_nir_lower_descriptors.c
++++ b/src/nouveau/vulkan/nvk_nir_lower_descriptors.c
+@@ -131,6 +131,19 @@
+    return &set_layout->binding[binding];
+ }
+ 
++static const struct nvk_descriptor_set_binding_layout *
++get_resource_deref_layout(nir_deref_instr *deref,
++                           const struct lower_descriptors_ctx *ctx)
++{
++   if (deref->deref_type == nir_deref_type_array)
++      deref = nir_deref_instr_parent(deref);
++
++   assert(deref->deref_type == nir_deref_type_var);
++   nir_variable *var = deref->var;
++   return get_binding_layout(var->data.descriptor_set,
++                              var->data.binding, ctx);
++}
++
+ static void
+ record_descriptor_cbuf_use(uint32_t set, uint32_t binding, nir_src *index,
+                            struct lower_descriptors_ctx *ctx)
+@@ -1877,18 +1890,32 @@
+       }
+    } else if (texture == sampler) {
+       combined_handle = texture_desc;
++   } else if (sampler != NULL) {
++      nir_def *sampler_desc =
++         load_resource_deref_desc(b, 1, 32, sampler, plane_offset_B, ctx);
++
++      /* Separate SAMPLED_IMAGE and SAMPLER descriptors only have their own
++       * index field set (the descriptor struct is zero-initialized), so the
++       * fields are already disjoint and a plain OR produces the combined
++       * handle.  This saves the two mask operations per texture fetch.
++       */
++      const struct nvk_descriptor_set_binding_layout *tex_layout =
++         get_resource_deref_layout(texture, ctx);
++      const struct nvk_descriptor_set_binding_layout *samp_layout =
++         get_resource_deref_layout(sampler, ctx);
++      if (tex_layout->type == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE &&
++          samp_layout->type == VK_DESCRIPTOR_TYPE_SAMPLER) {
++         combined_handle = nir_ior(b, texture_desc, sampler_desc);
++      } else {
++         combined_handle = nir_ior(b,
++            nir_iand_imm(b, texture_desc,
++                          NVK_IMAGE_DESCRIPTOR_IMAGE_INDEX_MASK),
++            nir_iand_imm(b, sampler_desc,
++                          NVK_IMAGE_DESCRIPTOR_SAMPLER_INDEX_MASK));
++      }
+    } else {
+       combined_handle = nir_iand_imm(b, texture_desc,
+                                      NVK_IMAGE_DESCRIPTOR_IMAGE_INDEX_MASK);
+-
+-      if (sampler != NULL) {
+-         nir_def *sampler_desc =
+-            load_resource_deref_desc(b, 1, 32, sampler, plane_offset_B, ctx);
+-         nir_def *sampler_index =
+-            nir_iand_imm(b, sampler_desc,
+-                         NVK_IMAGE_DESCRIPTOR_SAMPLER_INDEX_MASK);
+-         combined_handle = nir_ior(b, combined_handle, sampler_index);
+-      }
+    }
+ 
+    nir_tex_instr_add_src(tex, nir_tex_src_texture_handle, combined_handle);
