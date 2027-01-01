@@ -20,7 +20,7 @@
 +)
 --- a/src/nouveau/compiler/nak_replay.c
 +++ b/src/nouveau/compiler/nak_replay.c
-@@ -0,0 +1,182 @@
+@@ -0,0 +1,192 @@
 +/* Copyright © 2026 Collabora, Ltd.
 + * SPDX-License-Identifier: MIT
 + *
@@ -79,6 +79,7 @@
 +
 +   if (argi >= argc) {
 +      fprintf(stderr, "usage: %s [-a <asm-dir>] <file.nirb>...\n", argv[0]);
++      glsl_type_singleton_decref();
 +      return 2;
 +   }
 +
@@ -98,6 +99,8 @@
 +      uint8_t *data = malloc(size);
 +      if (data == NULL || fread(data, 1, size, f) != (size_t)size) {
 +         fprintf(stderr, "%s: short read\n", argv[argi]);
++         free(data);
++         fclose(f);
 +         return 1;
 +      }
 +      fclose(f);
@@ -115,6 +118,7 @@
 +      #define RD(dst) do { \
 +         if (cur + sizeof(dst) > end) { \
 +            fprintf(stderr, "%s: truncated NVK NIR dump\n", argv[argi]); \
++            free(data); \
 +            return 1; \
 +         } \
 +         memcpy(&(dst), cur, sizeof(dst)); \
@@ -133,6 +137,7 @@
 +          header_size > (uint32_t)size ||
 +          nir_size != (uint32_t)(size - header_size)) {
 +         fprintf(stderr, "%s: not an NVK NIR dump\n", argv[argi]);
++         free(data);
 +         return 1;
 +      }
 +
@@ -157,6 +162,8 @@
 +      nir_shader *nir = nir_deserialize(mem_ctx, nak_nir_options(nak), &reader);
 +      if (nir == NULL) {
 +         fprintf(stderr, "%s: NIR deserialization failed\n", argv[argi]);
++         ralloc_free(mem_ctx);
++         free(data);
 +         return 1;
 +      }
 +
@@ -166,6 +173,8 @@
 +                            has_task_shader, data_base);
 +      if (bin == NULL) {
 +         fprintf(stderr, "%s: NAK compilation failed\n", argv[argi]);
++         ralloc_free(mem_ctx);
++         free(data);
 +         return 1;
 +      }
 +
@@ -201,6 +210,7 @@
 +          (unsigned long long)total_cycles, total_spills);
 +
 +   nak_compiler_destroy(nak);
++   glsl_type_singleton_decref();
 +   return 0;
 +}
 --- a/src/nouveau/vulkan/nvk_shader.c

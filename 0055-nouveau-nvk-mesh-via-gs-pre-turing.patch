@@ -235,7 +235,7 @@
     struct nvk_cbuf_group {
        uint16_t dirty;
        struct nvk_cbuf cbufs[16];
-@@ -450,6 +459,10 @@
+@@ -459,6 +468,10 @@
  VkResult nvk_cmd_buffer_alloc_mem(struct nvk_cmd_buffer *cmd,
                                    bool force_gart,
                                    struct nvk_cmd_mem **mem_out);
@@ -246,7 +246,7 @@
  
  VkResult nvk_cmd_buffer_upload_alloc(struct nvk_cmd_buffer *cmd,
                                       uint32_t size, uint32_t alignment,
-@@ -520,6 +533,13 @@
+@@ -529,6 +542,13 @@
     const VkDrawIndirectCount2InfoKHR *pInfo,
     bool indexed);
  
@@ -260,7 +260,7 @@
  VkResult nvk_cmd_write_draw_indirect_count_flags(
     struct nvk_cmd_buffer *cmd,
     const VkDrawIndirectCount2InfoKHR *pInfo);
-@@ -539,6 +559,29 @@
+@@ -548,6 +568,29 @@
                                  uint32_t groupCountY,
                                  uint32_t groupCountZ);
  
@@ -292,7 +292,7 @@
                              uint32_t data);
 --- a/src/nouveau/vulkan/nvk_cmd_dispatch.c
 +++ b/src/nouveau/vulkan/nvk_cmd_dispatch.c
-@@ -706,20 +706,21 @@
+@@ -709,20 +709,21 @@
  }
  
  void
@@ -322,7 +322,7 @@
                                                 root, root_size, group_count);
        if (result != VK_SUCCESS)
           vk_command_buffer_set_error(&cmd->vk, result);
-@@ -727,7 +728,7 @@
+@@ -730,7 +731,7 @@
     }
  
     uint64_t qmd_addr;
@@ -331,7 +331,7 @@
                                          root, root_size,
                                          group_count,
                                          &qmd_addr, NULL);
-@@ -762,6 +763,162 @@
+@@ -765,6 +766,162 @@
     P_IMMD(p, NVA0C0, SET_RENDER_ENABLE_OVERRIDE, MODE_USE_RENDER_ENABLE);
  }
  
@@ -534,7 +534,7 @@
  static inline uint16_t
  nvk_cmd_buffer_3d_cls(struct nvk_cmd_buffer *cmd)
  {
-@@ -4909,6 +4933,15 @@
+@@ -4933,6 +4957,15 @@
     STATIC_ASSERT(NV9097_SET_RT_LAYER_CONTROL_V_SELECTS_LAYER == 0);
     mme_mthd(b, NV9097_SET_RT_LAYER);
     mme_emit(b, view_index);
@@ -550,7 +550,7 @@
  }
  
  static void
-@@ -5049,6 +5082,67 @@
+@@ -5073,6 +5106,67 @@
     nvk_mme_build_draw(b, draw_index);
  }
  
@@ -618,7 +618,7 @@
  VKAPI_ATTR void VKAPI_CALL
  nvk_CmdDraw(VkCommandBuffer commandBuffer,
              uint32_t vertexCount,
-@@ -6026,6 +6120,94 @@
+@@ -6050,6 +6144,94 @@
     mme_free_reg(b, task_count);
  }
  
@@ -713,7 +713,7 @@
  void
  nvk_mme_draw_mesh(struct mme_builder *b)
  {
-@@ -6040,10 +6222,288 @@
+@@ -6064,10 +6246,288 @@
  {
     VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
  
@@ -1003,7 +1003,7 @@
     struct nv_push *p = nvk_cmd_buffer_push(cmd, 4);
     P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_DRAW_MESH));
     P_INLINE_DATA(p, x);
-@@ -6072,6 +6532,261 @@
+@@ -6096,6 +6556,261 @@
     }
  }
  
@@ -1265,7 +1265,7 @@
  VKAPI_ATTR void VKAPI_CALL
  nvk_CmdDrawMeshTasksIndirect2EXT(VkCommandBuffer commandBuffer,
                                   const VkDrawIndirect2InfoKHR* pInfo)
-@@ -6079,8 +6794,6 @@
+@@ -6103,8 +6818,6 @@
     VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
     uint64_t stride = pInfo->addressRange.stride;
  
@@ -1274,7 +1274,7 @@
     /* From the Vulkan 1.3.272 spec:
      *
      *    VUID-vkCmdDrawMeshTasksIndirectEXT-drawCount-07088
-@@ -6099,6 +6812,14 @@
+@@ -6123,6 +6836,14 @@
        stride = sizeof(VkDrawMeshTasksIndirectCommandEXT);
     }
  
@@ -1289,7 +1289,7 @@
     nvk_cmd_flush_gfx_state(cmd);
  
     struct nv_push *p = nvk_cmd_buffer_push(cmd, 6);
-@@ -6147,8 +6868,22 @@
+@@ -6171,8 +6892,22 @@
                                        const VkDrawIndirectCount2InfoKHR* pInfo)
  {
     VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
@@ -2010,7 +2010,7 @@
     ops->cmd_bind_shaders(cmd_buffer, stage_count, stages, shaders);
  
     if (gfx_pipeline != NULL) {
-@@ -2498,6 +2513,3875 @@
+@@ -2498,6 +2513,3870 @@
     return VK_SUCCESS;
  }
  
@@ -3019,7 +3019,7 @@
 +   nir_shader *mesh_nir =
 +      vk_pipeline_precomp_shader_get_nir(mesh_stage->precomp, nir_options);
 +   if (mesh_nir == NULL)
-+      return VK_SUCCESS;
++      goto bail_mesh;
 +
 +   /* Phase-1 restrictions, checked on the unmodified NIR. */
 +   unsigned verts_per_prim;
@@ -3031,13 +3031,13 @@
 +   case MESA_PRIM_LINES:     verts_per_prim = 2; out_prim = MESA_PRIM_LINE_STRIP; break;
 +   case MESA_PRIM_TRIANGLES: verts_per_prim = 3; out_prim = MESA_PRIM_TRIANGLE_STRIP; break;
 +   default:
-+      return VK_SUCCESS;
++      goto bail_mesh;
 +   }
 +   const unsigned max_verts_out = mesh_nir->info.mesh.max_vertices_out;
 +   const unsigned max_prims_out = mesh_nir->info.mesh.max_primitives_out;
 +   if (max_verts_out == 0 || max_prims_out == 0 ||
 +       max_verts_out > 256 || max_prims_out > 256)
-+      return VK_SUCCESS;
++      goto bail_mesh;
 +
 +   const unsigned local_size[3] = {
 +      mesh_nir->info.workgroup_size[0],
@@ -3050,7 +3050,7 @@
 +   nir_function_impl *mesh_impl = nir_shader_get_entrypoint(mesh_nir);
 +   if (nir_block_first_instr(nir_start_block(mesh_impl))->type ==
 +       nir_instr_type_phi)
-+      return VK_SUCCESS;
++      goto bail_mesh;
 +
 +   /* User shared variables are staged in scratch (see
 +    * emu_shared_slot_addr); collected on the clone below. */
@@ -3074,7 +3074,7 @@
 +               if (strcmp(name, "elect") == 0 ||
 +                   strcmp(name, "first_invocation") == 0) {
 +                  if (!is_entry)
-+                     return VK_SUCCESS;
++                     goto bail_mesh;
 +                  continue;
 +               }
 +               if (strcmp(name, "read_first_invocation") == 0) {
@@ -3082,12 +3082,12 @@
 +                  if (!is_entry ||
 +                      (src->bit_size < 8 &&
 +                       !(src->bit_size == 1 && src->num_components == 1)))
-+                     return VK_SUCCESS;
++                     goto bail_mesh;
 +                  continue;
 +               }
 +               if (emu_is_capture_op(name)) {
 +                  if (!is_entry)
-+                     return VK_SUCCESS;
++                     goto bail_mesh;
 +                  if (!strcmp(name, "reduce") ||
 +                      !strcmp(name, "inclusive_scan") ||
 +                      !strcmp(name, "exclusive_scan")) {
@@ -3105,15 +3105,15 @@
 +                          op != nir_op_fmin && op != nir_op_fmax &&
 +                          op != nir_op_iand && op != nir_op_ior &&
 +                          op != nir_op_ixor))
-+                        return VK_SUCCESS;
++                        goto bail_mesh;
 +                     if (cluster != 0 &&
 +                         (cluster > 32 || (cluster & (cluster - 1)) != 0))
-+                        return VK_SUCCESS;
++                        goto bail_mesh;
 +                  } else if (!strcmp(name, "rotate")) {
 +                     unsigned cluster = nir_intrinsic_cluster_size(intr);
 +                     if (cluster != 0 &&
 +                         (cluster > 32 || (cluster & (cluster - 1)) != 0))
-+                        return VK_SUCCESS;
++                        goto bail_mesh;
 +                  } else if (strcmp(name, "ballot") &&
 +                             strcmp(name, "ballot_relaxed") &&
 +                             strcmp(name, "vote_any") &&
@@ -3123,7 +3123,7 @@
 +                     nir_def *src = intr->src[0].ssa;
 +                     if (src->bit_size < 8 &&
 +                         !(src->bit_size == 1 && src->num_components == 1))
-+                        return VK_SUCCESS;
++                        goto bail_mesh;
 +                  }
 +                  capture_present = true;
 +                  continue;
@@ -3138,7 +3138,7 @@
 +                   strcmp(name, "store_task_payload") == 0 ||
 +                   strcmp(name, "task_payload_atomic") == 0 ||
 +                   strcmp(name, "task_payload_atomic_swap") == 0)
-+                  return VK_SUCCESS;
++                  goto bail_mesh;
 +            }
 +         }
 +      }
@@ -3188,12 +3188,12 @@
 +               if (orig_var &&
 +                   orig_var->data.mode == nir_var_mem_task_payload) {
 +                  ralloc_free(shared_vars);
-+                  return VK_SUCCESS;
++                  goto bail_mesh;
 +               }
 +               if (aop == nir_atomic_op_fadd ||
 +                   aop == nir_atomic_op_fmin || aop == nir_atomic_op_fmax) {
 +                  ralloc_free(shared_vars);
-+                  return VK_SUCCESS;
++                  goto bail_mesh;
 +               }
 +            }
 +         }
@@ -3257,7 +3257,7 @@
 +         ralloc_free(taint.vars);
 +         ralloc_free(shared_vars);
 +         if (bad)
-+            return VK_SUCCESS;
++            goto bail_mesh;
 +      }
 +   }
 +
@@ -3806,8 +3806,7 @@
 +            case nir_intrinsic_elect:
 +            case nir_intrinsic_first_invocation: {
 +               if (elect_site_count >= ARRAY_SIZE(elect_site_offs)) {
-+                  ralloc_free(nir);
-+                  return VK_SUCCESS;
++                  goto bail_rewrite;
 +               }
 +               unsigned site_off =
 +                  (have_task_stage ? EMU_SCRATCH_STAGING_OFF : 0) +
@@ -3815,8 +3814,7 @@
 +               scratch_total_B += 16;
 +               if (scratch_total_B >
 +                   EMU_SCRATCH_STAGING_BUDGET_B) {
-+                  ralloc_free(nir);
-+                  return VK_SUCCESS;
++                  goto bail_rewrite;
 +               }
 +               elect_site_offs[elect_site_count++] = site_off;
 +               nir_def *addr = nir_iadd_imm(
@@ -3871,8 +3869,7 @@
 +                     scratch_total_B;
 +                  trip = MIN2(64u, remaining / (total_threads * elem_B));
 +                  if (trip < 2) {
-+                     ralloc_free(nir);
-+                     return VK_SUCCESS;
++                     goto bail_rewrite;
 +                  }
 +                  if (overflow_off == UINT_MAX) {
 +                     overflow_off =
@@ -3887,8 +3884,7 @@
 +               scratch_total_B += align(total_threads * trip * elem_B, 16);
 +               if (scratch_total_B >
 +                   EMU_SCRATCH_STAGING_BUDGET_B) {
-+                  ralloc_free(nir);
-+                  return VK_SUCCESS;
++                  goto bail_rewrite;
 +               }
 +               nir_def *tid = nir_load_var(&b, tid_var);
 +               unsigned capture_depth = 0;
@@ -4020,8 +4016,7 @@
 +                     scratch_total_B;
 +                  trip = MIN2(64u, remaining / (total_threads * 4));
 +                  if (trip < 2) {
-+                     ralloc_free(nir);
-+                     return VK_SUCCESS;
++                     goto bail_rewrite;
 +                  }
 +                  if (overflow_off == UINT_MAX) {
 +                     overflow_off =
@@ -4036,8 +4031,7 @@
 +               scratch_total_B += align(total_threads * trip * 4, 16);
 +               if (scratch_total_B >
 +                   EMU_SCRATCH_STAGING_BUDGET_B) {
-+                  ralloc_free(nir);
-+                  return VK_SUCCESS;
++                  goto bail_rewrite;
 +               }
 +               nir_def *tid = nir_load_var(&b, tid_var);
 +               unsigned capture_depth = 0;
@@ -4166,8 +4160,7 @@
 +                     scratch_total_B;
 +                  trip = MIN2(64u, remaining / (total_threads * elem_B));
 +                  if (trip < 2) {
-+                     ralloc_free(nir);
-+                     return VK_SUCCESS;
++                     goto bail_rewrite;
 +                  }
 +                  if (overflow_off == UINT_MAX) {
 +                     overflow_off =
@@ -4182,8 +4175,7 @@
 +               scratch_total_B += align(total_threads * trip * elem_B, 16);
 +               if (scratch_total_B >
 +                   EMU_SCRATCH_STAGING_BUDGET_B) {
-+                  ralloc_free(nir);
-+                  return VK_SUCCESS;
++                  goto bail_rewrite;
 +               }
 +               nir_def *tid = nir_load_var(&b, tid_var);
 +               unsigned capture_depth = 0;
@@ -4313,8 +4305,7 @@
 +               scratch_total_B += site_size;
 +               if (scratch_total_B >
 +                   EMU_SCRATCH_STAGING_BUDGET_B) {
-+                  ralloc_free(nir);
-+                  return VK_SUCCESS;
++                  goto bail_rewrite;
 +               }
 +               nir_def *addr = nir_iadd_imm(
 +                  &b, nir_load_mesh_scratch_address(&b), site_off);
@@ -4420,14 +4411,12 @@
 +                  const struct glsl_type *t = orig ? orig->type : NULL;
 +                  if (t == NULL || glsl_type_is_array(t) ||
 +                      glsl_type_is_struct(t) || glsl_type_is_matrix(t)) {
-+                     ralloc_free(nir);
-+                     return VK_SUCCESS;
++                     goto bail_rewrite;
 +                  }
 +                  nir_def *addr = emu_shared_slot_addr(
 +                     &b, svar->offset_B, orig, orig_var->type);
 +                  if (addr == NULL) {
-+                     ralloc_free(nir);
-+                     return VK_SUCCESS;
++                     goto bail_rewrite;
 +                  }
 +                  if (shared_capture) {
 +                     /* Reset per-lane own-write flags once per
@@ -4778,8 +4767,7 @@
 +                     &b, orig, pair->slot_offset_B, pair->mesh_var->type);
 +               }
 +               if (addr == NULL) {
-+                  ralloc_free(nir);
-+                  return VK_SUCCESS;
++                  goto bail_rewrite;
 +               }
 +               if (is_store) {
 +                  unsigned mask = nir_intrinsic_write_mask(intr);
@@ -4787,8 +4775,7 @@
 +                  bool partial = false;
 +                  if (mask != BITFIELD_MASK(value->num_components)) {
 +                     if (value->bit_size < 8) {
-+                        ralloc_free(nir);
-+                        return VK_SUCCESS;
++                        goto bail_rewrite;
 +                     }
 +                     /* Partial mesh output / payload writes merge
 +                      * against the current scratch slot contents. */
@@ -4850,8 +4837,7 @@
 +                  nir_def *paddr = emu_scratch_addr_from_base(
 +                     &b, base, orig, orig_var->type);
 +                  if (paddr == NULL) {
-+                     ralloc_free(nir);
-+                     return VK_SUCCESS;
++                     goto bail_rewrite;
 +                  }
 +                  nir_variable *ptmp_var = nir_local_variable_create(
 +                     impl,
@@ -4890,14 +4876,12 @@
 +                  }
 +               }
 +               if (svar == NULL) {
-+                  ralloc_free(nir);
-+                  return VK_SUCCESS;
++                  goto bail_rewrite;
 +               }
 +               nir_def *addr = emu_shared_slot_addr(
 +                  &b, svar->offset_B, orig, orig_var->type);
 +               if (addr == NULL) {
-+                  ralloc_free(nir);
-+                  return VK_SUCCESS;
++                  goto bail_rewrite;
 +               }
 +               nir_variable *tmp_var = nir_local_variable_create(
 +                  impl,
@@ -5880,13 +5864,24 @@
 +   vk_graphics_pipeline_compute_shader_keys(compile_info, device,
 +                                            pipeline_layout, pipeline_flags);
 +   return VK_SUCCESS;
++
++bail_rewrite:
++   ralloc_free(nir);
++   ralloc_free(loop_blocks);
++   ralloc_free(loop_defs);
++   ralloc_free(phase_sites);
++   return VK_SUCCESS;
++
++bail_mesh:
++   ralloc_free(mesh_nir);
++   return VK_SUCCESS;
 +}
 +
 +
  static VkResult
  vk_create_graphics_pipeline(struct vk_device *device,
                              struct vk_pipeline_cache *cache,
-@@ -2643,6 +6527,15 @@
+@@ -2643,6 +6522,15 @@
           if (result != VK_SUCCESS)
              goto fail_stages;
        }
