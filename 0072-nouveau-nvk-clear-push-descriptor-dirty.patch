@@ -1,0 +1,26 @@
+# NVK: clear the push-descriptor dirty bit after uploading push descriptor sets.
+#
+# Backport of upstream Mesa commit 617f463e ("nvk: only upload descriptor state
+# if dirty", 2026-10-22).
+#
+# nvk_cmd_buffer_flush_push_descriptors() uploads every dirty push descriptor
+# set on each call, but never cleared desc->push_dirty.  After one
+# vkCmdPushDescriptorSetKHR, every subsequent draw/flush re-uploaded the full
+# push descriptor set and re-emitted the root descriptor update even when the
+# application had not changed any descriptors.  Clear push_dirty once all dirty
+# sets are uploaded.  On upload failure the function returns before clearing,
+# leaving the dirty bits set for the next flush.
+#
+# Upstream reports this removes ~30k redundant reuploads per second in Deep
+# Rock Galactic.  Verified with 32-bit and 64-bit testing/vk_smoke: ALL SMOKE
+# TESTS PASSED.  All 0001-0072 patches apply with patch -Np1 --fuzz=0.
+--- a/src/nouveau/vulkan/nvk_cmd_buffer.c
++++ b/src/nouveau/vulkan/nvk_cmd_buffer.c
+@@ -1386,6 +1386,7 @@
+       };
+       nvk_descriptor_state_set_root(cmd, desc, sets[set_idx], set_addr);
+    }
++   desc->push_dirty = 0;
+ }
+ 
+ void
