@@ -1,26 +1,65 @@
-# NVK: clear the push-descriptor dirty bit after uploading push descriptor sets.
+# NVK: fix push-descriptor upload state and limit upload size.
 #
-# Backport of upstream Mesa commit 617f463e ("nvk: only upload descriptor state
-# if dirty", 2026-10-22).
+# Backport of upstream Mesa commits:
+# - 617f463e ("nvk: only upload descriptor state if dirty", 2026-10-22)
+#   nvk_cmd_buffer_flush_push_descriptors() uploaded every dirty push
+#   descriptor set on each call but never cleared desc->push_dirty.  After one
+#   vkCmdPushDescriptorSetKHR, every subsequent draw re-uploaded the full push
+#   descriptor set and re-emitted the root descriptor update even when no
+#   descriptors had changed.  Clear push_dirty after all dirty sets are
+#   uploaded; on upload failure the function returns before clearing so the
+#   dirty bits remain for the next flush.
+# - f924c7c9 ("nvk: limit push descriptor set upload to max_buffer_size",
+#   2026-11-03) Upload only layout->max_buffer_size bytes from the push
+#   descriptor set instead of the full NVK_PUSH_DESCRIPTOR_SET_SIZE (1 KiB)
+#   buffer, and record that size in the root descriptor.
 #
-# nvk_cmd_buffer_flush_push_descriptors() uploads every dirty push descriptor
-# set on each call, but never cleared desc->push_dirty.  After one
-# vkCmdPushDescriptorSetKHR, every subsequent draw/flush re-uploaded the full
-# push descriptor set and re-emitted the root descriptor update even when the
-# application had not changed any descriptors.  Clear push_dirty once all dirty
-# sets are uploaded.  On upload failure the function returns before clearing,
-# leaving the dirty bits set for the next flush.
-#
-# Upstream reports this removes ~30k redundant reuploads per second in Deep
-# Rock Galactic.  Verified with 32-bit and 64-bit testing/vk_smoke: ALL SMOKE
-# TESTS PASSED.  All 0001-0072 patches apply with patch -Np1 --fuzz=0.
+# Upstream reports the dirty-bit fix removes ~30k redundant reuploads per
+# second in Deep Rock Galactic.  Verified with 32-bit and 64-bit
+# testing/vk_smoke: ALL SMOKE TESTS PASSED.  All 0001-0073 patches apply with
+# patch -Np1 --fuzz=0.
 --- a/src/nouveau/vulkan/nvk_cmd_buffer.c
 +++ b/src/nouveau/vulkan/nvk_cmd_buffer.c
-@@ -1386,6 +1386,7 @@
+@@ -1372,7 +1372,7 @@
+       struct nvk_push_descriptor_set *push_set = desc->sets[set_idx].push;
+       uint64_t push_set_addr;
+       result = nvk_cmd_buffer_upload_data(cmd, push_set->data,
+-                                          sizeof(push_set->data),
++                                          push_set->max_buffer_size,
+                                           min_cbuf_alignment,
+                                           &push_set_addr);
+       if (unlikely(result != VK_SUCCESS)) {
+@@ -1382,10 +1382,11 @@
+ 
+       struct nvk_buffer_address set_addr = {
+          .base_addr = push_set_addr,
+-         .size = sizeof(push_set->data),
++         .size = push_set->max_buffer_size,
        };
        nvk_descriptor_state_set_root(cmd, desc, sets[set_idx], set_addr);
     }
 +   desc->push_dirty = 0;
  }
+ 
+ void
+--- a/src/nouveau/vulkan/nvk_descriptor_set.c
++++ b/src/nouveau/vulkan/nvk_descriptor_set.c
+@@ -59,6 +59,8 @@
+    w->layout = layout;
+    w->set_map = push_set->data;
+    w->set_size_B = sizeof(push_set->data);
++
++   push_set->max_buffer_size = layout->max_buffer_size;
+ }
+ 
+ static void
+--- a/src/nouveau/vulkan/nvk_descriptor_set.h
++++ b/src/nouveau/vulkan/nvk_descriptor_set.h
+@@ -63,6 +63,7 @@
+ 
+ struct nvk_push_descriptor_set {
+    uint8_t data[NVK_PUSH_DESCRIPTOR_SET_SIZE];
++   uint32_t max_buffer_size;
+ };
  
  void
