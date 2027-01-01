@@ -130,7 +130,7 @@ source=(
   "0068-nouveau-nak-fold-ldc-extracts.patch"
   "0069-nouveau-nvk-prefer-copy-engine.patch"
   "0070-nouveau-nak-keep-order-low-pressure.patch"
-  "0071-nouveau-nvk-promote-2-load-fragment-ubos.patch"
+  "0071-nouveau-nvk-promote-all-fragment-ubos.patch"
   "0072-nouveau-nvk-clear-push-descriptor-dirty.patch"
   "0073-nouveau-nvk-disjoint-texture-sampler-handles.patch"
 )
@@ -248,7 +248,7 @@ sha256sums=('a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d'
             '3c77a84fad614e7c476871a76f8219f68d71910ecc8aad5364122987528a2866'
             '7cc52ec9e3a15153e410838d15a7ae08b58e8db5ca5f0a21bab01013ce5600a7'
             '9611f7782ecee8938b7613e1786d6d9943e2c92c167ff6179a61c45958d7fb36'
-            '9f34bd531c3cecdb817a98b81573e83b0babea07f17ab4feb9268f05b3eabc41'
+            '34f7a0760d167bce1bce138834f5a70f854a6fc6a644ff6f5ced63574f2a0cdc'
             'acacd07463129aab126d6579845151cf089b87a993ff6963bdc95e5c19b2145f'
             '28978866170d258fc56ca13f27fbd6dbf67315bbb6df93851d6188a32bf5de44'
             '67914ab451f3bfd2e69e5e9d2ef3858484e7074d63f204fd166ec391b54de21d'
